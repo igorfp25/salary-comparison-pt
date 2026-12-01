@@ -115,7 +115,7 @@ function renderProposalDetails(result, copy) {
           </div>
         </th>
       </tr>
-      ${result.lines.map((line) => renderDetailLine(line)).join("")}
+      ${result.lines.filter(hasNonZeroAmounts).map((line) => renderDetailLine(line)).join("")}
       ${renderTotalRow(result, copy)}
     </tbody>
   `;
@@ -134,6 +134,11 @@ function renderDetailLine(line) {
       <td>${formatMoney(line.annualNet)}</td>
     </tr>
   `;
+}
+
+// Omits calculation lines that would display zero across every monetary column.
+function hasNonZeroAmounts(line) {
+  return line.annualGross !== 0 || line.annualNet !== 0;
 }
 
 function renderTotalRow(result, copy) {
