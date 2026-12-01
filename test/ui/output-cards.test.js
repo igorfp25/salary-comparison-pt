@@ -40,6 +40,25 @@ test("detailed proposal groups render their line items expanded by default", () 
   assert.doesNotMatch(container.innerHTML, /class="detail-line" hidden/);
 });
 
+test("detailed proposal groups omit line items whose amounts are all zero", () => {
+  const container = { innerHTML: "" };
+
+  renderDetailedResults(container, [{
+    id: "offer-a",
+    name: "Offer A",
+    annualGross: 42000,
+    annualNet: 30000,
+    averageMonthlyNet: 2500,
+    lines: [
+      { label: "Base salary", annualGross: 42000, annualNet: 30000 },
+      { label: "Taxable meal allowance", annualGross: 0, annualNet: 0 },
+    ],
+  }]);
+
+  assert.match(container.innerHTML, /Base salary/);
+  assert.doesNotMatch(container.innerHTML, /Taxable meal allowance/);
+});
+
 test("detailed result toggles hide and restore a proposal's line items", () => {
   const attributes = new Map([["aria-expanded", "true"]]);
   const lines = [{ hidden: false }, { hidden: false }];
