@@ -7,11 +7,30 @@ import {
   readSimulationFile,
   SimulationFileError,
 } from "../../src/import/simulation.js";
+import {
+  clampToLimit,
+  DEDUCTION_ITEM_LIMITS,
+  INCOME_ITEM_LIMITS,
+  PROPOSAL_LIMITS,
+} from "../../src/domain/constraints.js";
 import { createDeductionItem, createIncomeItem, createProposal } from "../../src/domain/proposal.js";
 import {
   ENCRYPTED_SIMULATION_FILE_FORMAT,
   SIMULATION_FILE_FORMAT,
 } from "../../src/simulation/file-format.js";
+
+// Builds a valid export containing one proposal with one income and one deduction item.
+function makePayloadWithItems() {
+  const { fileText } = makeFileText();
+  const payload = JSON.parse(fileText);
+  payload.simulation.proposals[0].incomeItems = [createIncomeItem("carAllowance")];
+  payload.simulation.proposals[0].deductionItems = [createDeductionItem()];
+  return payload;
+}
+
+async function assertRejected(payload, code, message) {
+  await assert.rejects(readSimulationFile(JSON.stringify(payload)), { code }, message);
+}
 
 function makeFileText() {
   const proposal = createProposal("Imported offer");
@@ -142,6 +161,90 @@ test("identifiers that are not UUIDs are rejected so they cannot inject markup",
       `${name} identifier should be rejected`,
     );
   }
+});
+
+test("values outside the shared input limits are rejected", async () => {
+  const mutations = {
+    salaryMonthsZero: (proposal) => { proposal.salaryMonths = 0; },
+    salaryMonthsFraction: (proposal) => { proposal.salaryMonths = 12.5; },
+    baseSalaryTooLarge: (proposal) => { proposal.baseSalary = PROPOSAL_LIMITS.baseSalary.max + 1; },
+    mealMonthsTooMany: (proposal) => { proposal.mealAllowanceMonths = 13; },
+    incomePaymentsTooMany: (proposal) => { proposal.incomeItems[0].payments = 25; },
+    incomeAmountNegative: (proposal) => { proposal.incomeItems[0].amount = -1; },
+    familyMembersZero: (proposal) => { proposal.incomeItems[0].familyMembers = 0; },
+    deductionDependentsTooMany: (proposal) => { proposal.deductionItems[0].dependents = 21; },
+    deductionAmountMissing: (proposal) => { delete proposal.deductionItems[0].amount; },
+  };
+
+  for (const [name, mutate] of Object.entries(mutations)) {
+    const payload = makePayloadWithItems();
+    mutate(payload.simulation.proposals[0]);
+    await assertRejected(payload, "invalidData", name);
+  }
+
+  const badRnhLimit = makePayloadWithItems();
+  badRnhLimit.simulation.rnhLimit = 1.5;
+  await assertRejected(badRnhLimit, "invalidData", "rnhLimit above 100%");
+});
+
+test("unknown income types and calculation modes are rejected", async () => {
+  const badType = makePayloadWithItems();
+  badType.simulation.proposals[0].incomeItems[0].type = "stockOptions";
+  await assertRejected(badType, "invalidData", "income type");
+
+  const badIncomeMode = makePayloadWithItems();
+  badIncomeMode.simulation.proposals[0].incomeItems[0].calculationMode = "healthInsuranceFamily";
+  await assertRejected(badIncomeMode, "invalidData", "income calculation mode");
+
+  const badDeductionMode = makePayloadWithItems();
+  badDeductionMode.simulation.proposals[0].deductionItems[0].calculationMode = "familyMember";
+  await assertRejected(badDeductionMode, "invalidData", "deduction calculation mode");
+});
+
+test("any value the editor can produce is accepted on import", async () => {
+  // The editor clamps raw input with the shared limits; extreme raw values must still round-trip.
+  const extremes = ["", "-1", "1e15", "7.4"];
+
+  for (const raw of extremes) {
+    const payload = makePayloadWithItems();
+    const proposal = payload.simulation.proposals[0];
+    const clampAll = (target, limits) => {
+      for (const [field, limit] of Object.entries(limits)) target[field] = clampToLimit(raw, limit);
+    };
+    clampAll(proposal, PROPOSAL_LIMITS);
+    clampAll(proposal.incomeItems[0], INCOME_ITEM_LIMITS);
+    clampAll(proposal.deductionItems[0], DEDUCTION_ITEM_LIMITS);
+
+    await assert.doesNotReject(readSimulationFile(JSON.stringify(payload)), `raw input ${JSON.stringify(raw)}`);
+  }
+});
+
+test("tampered encryption metadata or ciphertext is rejected", async () => {
+  const { fileText } = makeFileText();
+  const encrypted = await createEncryptedSimulationExport(JSON.parse(fileText), "test-password");
+
+  const wrongIterations = structuredClone(encrypted);
+  wrongIterations.encryption.iterations = 10_000_000;
+  await assert.rejects(readSimulationFile(JSON.stringify(wrongIterations), "test-password"), { code: "invalidData" });
+
+  const wrongAlgorithm = structuredClone(encrypted);
+  wrongAlgorithm.encryption.algorithm = "AES-CBC";
+  await assert.rejects(readSimulationFile(JSON.stringify(wrongAlgorithm), "test-password"), { code: "invalidData" });
+
+  const shortSalt = structuredClone(encrypted);
+  shortSalt.encryption.salt = btoa("short");
+  await assert.rejects(readSimulationFile(JSON.stringify(shortSalt), "test-password"), { code: "invalidData" });
+
+  const emptyCiphertext = structuredClone(encrypted);
+  emptyCiphertext.ciphertext = "";
+  await assert.rejects(readSimulationFile(JSON.stringify(emptyCiphertext), "test-password"), { code: "invalidData" });
+
+  // Flipping one ciphertext byte must fail AES-GCM authentication.
+  const flipped = structuredClone(encrypted);
+  const bytes = Uint8Array.from(atob(flipped.ciphertext), (character) => character.charCodeAt(0));
+  bytes[0] ^= 0xff;
+  flipped.ciphertext = btoa(String.fromCharCode(...bytes));
+  await assert.rejects(readSimulationFile(JSON.stringify(flipped), "test-password"), { code: "invalidPasswordOrFile" });
 });
 
 test("plain exports carry the expected file contract", () => {

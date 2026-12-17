@@ -1,32 +1,26 @@
 import { irsPt } from "./data/irs-pt-brackets.js";
 import { getMealTaxFreeDailyLimit } from "./data/mealAllowance-pt.js";
 
-// Locale-aware formatters keep presentation formatting out of the UI modules.
-const money = new Intl.NumberFormat("pt-PT", {
-  style: "currency",
-  currency: "EUR",
-  maximumFractionDigits: 2,
-});
-
-const percent = new Intl.NumberFormat("pt-PT", {
-  style: "percent",
-  maximumFractionDigits: 2,
-});
-
-export function formatMoney(value) {
-  return money.format(roundCurrency(value));
-}
-
-export function formatPercent(value) {
-  return percent.format(value);
-}
-
-// Rounds monetary values to cents before they are presented or returned as totals.
+/**
+ * Rounds monetary values to cents before they are presented or returned as totals.
+ *
+ * @param {number} value - Amount in euros.
+ * @returns {number} The amount rounded to two decimal places.
+ */
 export function roundCurrency(value) {
   return Math.round((Number(value) + Number.EPSILON) * 100) / 100;
 }
 
-// Calculates a complete annual compensation breakdown for one proposal.
+/**
+ * Calculates a complete annual compensation breakdown for one proposal.
+ *
+ * Inputs are defensively coerced to finite, non-negative numbers, so partially edited or
+ * malformed proposals still produce finite results instead of NaN or untaxed income.
+ *
+ * @param {object} input - The proposal to calculate.
+ * @param {object} [config] - Overrides for the IRS table, rates and working-day assumption.
+ * @returns {object} Annual totals, the applied IRS rate and the individual calculation lines.
+ */
 export function calculateProposal(input, config = {}) {
   // Defaults provide a stable calculation baseline while allowing callers to override assumptions.
   const settings = {
@@ -51,8 +45,10 @@ export function calculateProposal(input, config = {}) {
       .filter((item) => item.subjectToIrs)
       .reduce((total, item) => total + annualIncomeAmount(item, baseSalaryBasis), 0)
     + annualTaxableMealAmount(input, mealTaxFreeDailyLimit, settings);
-  // IRS brackets are resolved from the monthly taxable amount.
-  const monthlyDeductible = annualTaxableForIrs / salaryMonths;
+  // IRS brackets are resolved from the monthly taxable amount. With no salary payments, other
+  // taxable income is treated as a single payment rather than dividing by zero (which would
+  // match no bracket and silently leave that income untaxed).
+  const monthlyDeductible = annualTaxableForIrs / Math.max(salaryMonths, 1);
   const irsRate = resolveIrsRate(monthlyDeductible, settings);
 
   const salary = incomeLine("Salário base", annualBaseSalary, true, true, irsRate, settings.socialSecurityRate);
@@ -92,8 +88,16 @@ export function calculateProposal(input, config = {}) {
   };
 }
 
+/**
+ * Resolves the IRS withholding rate for a monthly taxable amount, applying the RNH cap when enabled.
+ *
+ * @param {number} monthlyTaxableIncome - Monthly amount subject to IRS.
+ * @param {{ irsTable: object, rnhEnabled: boolean, rnhLimit?: number }} settings - Table and cap settings.
+ * @returns {number} The rate as a fraction, rounded to four decimal places.
+ */
 export function resolveIrsRate(monthlyTaxableIncome, settings) {
-  if (monthlyTaxableIncome <= 0) return 0;
+  // Also rejects NaN, which compares false against every bracket limit.
+  if (!(monthlyTaxableIncome > 0)) return 0;
 
   const bracket = settings.irsTable.brackets.find((item) => monthlyTaxableIncome <= item.upperLimit);
   if (!bracket) return 0;
@@ -193,10 +197,11 @@ function roundLine(line) {
   };
 }
 
-// Converts form values safely and prevents invalid numeric input from propagating into calculations.
+// Converts input values safely: non-finite values use the fallback and negative values become zero,
+// because every amount, count and percentage in a proposal is non-negative by definition.
 function number(value, fallback = 0) {
   const parsed = Number(value);
-  return Number.isFinite(parsed) ? parsed : fallback;
+  return Number.isFinite(parsed) ? Math.max(parsed, 0) : fallback;
 }
 
 function normalizeRate(value) {

@@ -30,12 +30,15 @@ src/app.js ---------------------------> src/calculator.js
     |                                      +--> src/data/mealAllowance-pt.js
     |
     +--> src/domain/proposal.js
-    +--> src/ui/*
+    +--> src/domain/constraints.js <------------------------------+
+    +--> src/ui/*                                                 |
     +--> src/features/import-simulation.js --> src/import/simulation.js
     |                                           |
+    |                                           +--> src/simulation/crypto.js
     |                                           +--> src/simulation/file-format.js
     +--> src/features/export-simulation.js --> src/export/simulation.js
                                                 |
+                                                +--> src/simulation/crypto.js
                                                 +--> src/simulation/file-format.js
 ```
 
@@ -50,11 +53,13 @@ src/app.js ---------------------------> src/calculator.js
 - Income and deductions support fixed amounts and the calculation modes exposed by the editor. Each income item also records whether it is subject to IRS and Social Security.
 - Browser-generated UUIDs identify proposals and nested items. Cloning creates new IDs for the proposal and all nested items, preventing collisions in the UI.
 
+`src/domain/constraints.js` defines the allowed range of every numeric proposal, item, and setting field. The editor clamps typed values to these limits (an empty field becomes the minimum while typing and the field shows the applied value once committed), the input card uses them for its `min`/`max`/`step` attributes, and the import validator rejects anything outside them. Sharing one definition guarantees that every simulation the UI can produce can be exported and imported again.
+
 The initial in-memory state contains two examples: `(exemplo) Atual` and `(exemplo) Nova oferta`. Shared calculation assumptions currently include the RNH cap toggle and limit, plus the 11% employee Social Security rate. The UI treats that Social Security rate as statutory and resets it to 11% when rendering, including after an imported replacement.
 
 ## Calculation engine
 
-`src/calculator.js` is a pure calculation module apart from its locale formatters. `calculateProposal` accepts a proposal and optional configuration and returns a structured annual result containing totals, the applicable IRS rate, a monthly net average, and the individual calculation lines used by the detailed results table.
+`src/calculator.js` is a pure calculation module; locale formatting lives in `src/ui/format.js`. `calculateProposal` accepts a proposal and optional configuration and returns a structured annual result containing totals, the applicable IRS rate, a monthly net average, and the individual calculation lines used by the detailed results table.
 
 The engine:
 
@@ -65,6 +70,8 @@ The engine:
 - optionally caps the calculated IRS rate using the RNH limit;
 - applies the configured employee Social Security rate to applicable compensation lines; and
 - rounds returned monetary totals and lines to cents.
+
+As a last line of defence the engine coerces non-finite inputs to their defaults and negative inputs to zero, and resolves the IRS rate with at least one payment as the divisor, so a proposal with zero salary payments still taxes its other income. The top IRS bracket is open-ended (`Infinity`).
 
 The current default assumptions are 22 working days per month, 11% employee Social Security, and an enabled 20% RNH cap. Callers may override these settings when using the calculation module directly.
 
@@ -98,6 +105,7 @@ Simulation portability is implemented as separate feature, transport, and file-c
 - `src/features/import-simulation.js` coordinates local file selection, password/action prompts, state replacement or addition, and error presentation.
 - `src/import/simulation.js` parses, decrypts when needed, and validates untrusted file contents before they can update application state.
 - `src/simulation/file-format.js` defines the shared format identifiers, version, and password-derivation iteration count.
+- `src/simulation/crypto.js` holds the single PBKDF2 key-derivation implementation, the salt/IV lengths, and the Base64 helpers used by both export and import.
 
 Plain files use the versioned `salary-comparison-pt` format (currently version 1). Encrypted files use `salary-comparison-pt-encrypted`. Encryption and decryption occur locally with Web Crypto: AES-256-GCM, a random 16-byte salt, a random 12-byte IV, and PBKDF2-SHA-256 with 600,000 iterations. Passwords are never written into export files or persisted by the application.
 
@@ -117,18 +125,22 @@ The technical privacy policy is maintained in `docs/privacy.md`.
 
 The project uses Node's built-in test runner and no test framework dependency. Tests cover:
 
-- calculator totals, tax-rate resolution, RNH capping, and rounding;
+- calculator totals, every income/deduction calculation mode, cash/card meal-allowance splits, RNH capping, rounding, and defensive handling of empty, zero, or negative inputs;
+- the 2026 IRS table against hand-computed reference rates and for continuity at every bracket boundary;
+- shared input limits, including that every clamped value is accepted on import;
 - proposal creation and cloning;
-- plain/encrypted simulation export and import validation; and
-- output-card and collapsible-panel behavior using lightweight DOM doubles.
+- plain/encrypted simulation export and import validation, including tampered encryption metadata and ciphertext;
+- shared crypto, formatting, and HTML-escaping helpers;
+- import replace/add state transitions and export password rules; and
+- input-card, proposal-select, output-card, and collapsible-panel rendering using lightweight DOM doubles.
 
-Run `npm test` to execute the suite and `npm run check` to syntax-check the application and calculator entry points. `.github/workflows/validate.yml` runs `npm test` on pushes and pull requests with Node.js 24.
+Run `npm test` to execute the suite and `npm run check` to syntax-check the application and calculator entry points. `.github/workflows/validate.yml` runs both on pushes and pull requests with Node.js 24.
 
 ## Extension guidelines
 
 Future changes should preserve the existing boundaries:
 
 1. Add or revise tax rules and statutory values in `src/data/` and cover them with calculator tests.
-2. Keep compensation rules in `src/calculator.js` and proposal defaults or shapes in `src/domain/proposal.js`, rather than embedding them in UI modules.
+2. Keep compensation rules in `src/calculator.js`, proposal defaults or shapes in `src/domain/proposal.js`, and numeric field limits in `src/domain/constraints.js`, rather than embedding them in UI modules or the import validator.
 3. Treat import/export format changes as versioned compatibility changes and extend the validation logic before accepting new fields.
 4. Treat any server persistence, sharing feature, analytics integration, or external data source as an architectural and privacy change requiring documentation and explicit user consent design.

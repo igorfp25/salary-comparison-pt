@@ -1,4 +1,5 @@
 import { calculateProposal } from "./calculator.js";
+import { clampToLimit, getFieldLimit, SETTINGS_LIMITS } from "./domain/constraints.js";
 import { cloneProposal, createDeductionItem, createIncomeItem, createProposal } from "./domain/proposal.js";
 import { initialiseSimulationExport } from "./features/export-simulation.js";
 import { initialiseSimulationImport } from "./features/import-simulation.js";
@@ -82,6 +83,11 @@ form.addEventListener("input", (event) => {
 
 form.addEventListener("change", (event) => {
   const target = event.target;
+  if (target.type === "number") {
+    // Typing is never interrupted; once the field is committed it shows the value actually used.
+    target.value = readFieldValue(target);
+    return;
+  }
   if (target.tagName !== "SELECT") return;
 
   const row = target.closest("[data-kind]");
@@ -134,19 +140,38 @@ rnhToggle.addEventListener("change", () => {
 });
 
 rnhLimit.addEventListener("input", () => {
-  state.rnhLimit = Number(rnhLimit.value) / 100;
+  state.rnhLimit = clampToLimit(Number(rnhLimit.value) / 100, SETTINGS_LIMITS.rnhLimit);
   renderResults();
+});
+
+rnhLimit.addEventListener("change", () => {
+  rnhLimit.value = toPercentInput(state.rnhLimit);
 });
 
 function selectedProposal() {
   return state.proposals.find((proposal) => proposal.id === state.selectedProposalId);
 }
 
+// Reads a form control's value; numbers are clamped to the shared domain limits so that every
+// value in state is calculable and can be exported and imported again.
+function readFieldValue(target) {
+  if (target.type === "checkbox") return target.checked;
+  if (target.type !== "number") return target.value;
+  const kind = target.closest("[data-kind]")?.dataset.kind ?? "proposal";
+  const limit = getFieldLimit(kind, target.name);
+  return limit ? clampToLimit(target.value, limit) : Number(target.value);
+}
+
+// Converts a stored fraction into the percentage shown in the form, without floating-point noise.
+function toPercentInput(rate) {
+  return Math.round(rate * 10000) / 100;
+}
+
 // Updates either a proposal field or a nested income/deduction item from a delegated form event.
 function updateProposalField(target) {
   const proposal = selectedProposal();
   const row = target.closest("[data-kind]");
-  const value = target.type === "checkbox" ? target.checked : target.type === "number" ? Number(target.value) : target.value;
+  const value = readFieldValue(target);
 
   if (!row) {
     proposal[target.name] = value;
@@ -183,7 +208,7 @@ function renderSelect() {
 function renderForm() {
   renderInputCard(form, selectedProposal());
   rnhToggle.checked = state.rnhEnabled;
-  rnhLimit.value = state.rnhLimit * 100;
+  rnhLimit.value = toPercentInput(state.rnhLimit);
   ssRate.textContent = `${SOCIAL_SECURITY_RATE * 100}%`;
 }
 

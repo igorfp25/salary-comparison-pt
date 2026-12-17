@@ -1,19 +1,17 @@
+import { DEDUCTION_ITEM_LIMITS, INCOME_ITEM_LIMITS, PROPOSAL_LIMITS } from "../domain/constraints.js";
 import { INCOME_TYPES, MEAL_ALLOWANCE_PAYMENT_METHODS } from "../domain/proposal.js";
 import { getMealTaxFreeDailyLimit } from "../data/mealAllowance-pt.js";
 import { pt } from "../i18n/pt.js";
+import { formatMoney } from "./format.js";
 import { escapeHtml } from "./html.js";
 
-// Formats monetary values using the active locale's currency conventions.
-const currency = new Intl.NumberFormat(pt.locale, {
-  style: "currency",
-  currency: "EUR",
-  maximumFractionDigits: 2,
-});
-
-// Creates consistently configured numeric inputs for the dynamic proposal form.
-const numberInput = (name, value, options = {}) => `
-  <input name="${name}" type="number" min="${options.min ?? 0}" ${options.max ? `max="${options.max}"` : ""} step="${options.step ?? "0.01"}" value="${value}">
+// Creates numeric inputs whose browser hints mirror the domain limits enforced on input and import.
+const numberInput = (name, value, limits) => {
+  const limit = limits[name];
+  return `
+  <input name="${name}" type="number" min="${limit.min}" max="${limit.max}" step="${limit.integer ? 1 : 0.01}" value="${value}">
 `;
+};
 
 const field = (label, input) => `<label>${label}${input}</label>`;
 
@@ -28,14 +26,14 @@ export function renderInputCard(form, proposal) {
       <div class="mandatory-fields">
         ${mandatoryRow(pt.mandatoryGroups.proposal, field(pt.proposal.name, `<input name="name" type="text" autocomplete="off" value="${escapeHtml(proposal.name)}">`))}
         ${mandatoryRow(pt.mandatoryGroups.baseSalary, 
-          `${field(pt.proposal.baseSalary, numberInput("baseSalary", proposal.baseSalary))}
-          ${field(pt.proposal.salaryMonths, numberInput("salaryMonths", proposal.salaryMonths, { min: 1, max: 14, step: 1 }))}
+          `${field(pt.proposal.baseSalary, numberInput("baseSalary", proposal.baseSalary, PROPOSAL_LIMITS))}
+          ${field(pt.proposal.salaryMonths, numberInput("salaryMonths", proposal.salaryMonths, PROPOSAL_LIMITS))}
         `)}
         ${mandatoryRow(pt.mandatoryGroups.mealAllowance, 
-          `${field(pt.proposal.mealAllowanceDaily, numberInput("mealAllowanceDaily", proposal.mealAllowanceDaily))}
-          ${field(pt.proposal.mealAllowanceMonths, numberInput("mealAllowanceMonths", proposal.mealAllowanceMonths, { min: 0, max: 12, step: 1 }))}
+          `${field(pt.proposal.mealAllowanceDaily, numberInput("mealAllowanceDaily", proposal.mealAllowanceDaily, PROPOSAL_LIMITS))}
+          ${field(pt.proposal.mealAllowanceMonths, numberInput("mealAllowanceMonths", proposal.mealAllowanceMonths, PROPOSAL_LIMITS))}
           ${field(pt.proposal.mealAllowancePaymentMethod, select("mealAllowancePaymentMethod", proposal.mealAllowancePaymentMethod, MEAL_ALLOWANCE_PAYMENT_METHODS.map((mealAllowancePaymentMethod) => [mealAllowancePaymentMethod, pt.mealAllowancePaymentMethod[mealAllowancePaymentMethod]])))}
-          ${readOnlyField(pt.proposal.mealTaxFreeDailyLimit, formatMessage(pt.proposal.mealTaxFreeDailyLimitValue, { limit: currency.format(mealTaxFreeDailyLimit) }))}
+          ${readOnlyField(pt.proposal.mealTaxFreeDailyLimit, formatMessage(pt.proposal.mealTaxFreeDailyLimitValue, { limit: formatMoney(mealTaxFreeDailyLimit) }))}
         `)}
       </div>
     </section>
@@ -68,7 +66,7 @@ function renderIncomeItem(item) {
         ${field(pt.income.label, `<input name="label" type="text" placeholder="Opcional" value="${escapeHtml(item.label)}">`)}
         ${field(pt.income.calculation, select("calculationMode", item.calculationMode, [["fixed", pt.calculationModes.fixed], ["baseSalaryPercentage", pt.calculationModes.baseSalaryPercentage], ["monthlyBaseSalaryPercentage", pt.calculationModes.monthlyBaseSalaryPercentage], ["familyMember", pt.calculationModes.familyMember]]))}
         ${calculationFields}
-        ${field(pt.income.payments, numberInput("payments", item.payments, { min: 1, max: 24, step: 1 }))}
+        ${field(pt.income.payments, numberInput("payments", item.payments, INCOME_ITEM_LIMITS))}
       </div>
       <div class="entry-options">
         <label class="toggle-row"><input name="subjectToIrs" type="checkbox" ${item.subjectToIrs ? "checked" : ""}>${pt.income.irs}</label>
@@ -82,25 +80,25 @@ function renderIncomeItem(item) {
 // Shows only the fields needed by the selected income calculation mode.
 function incomeCalculationFields(item) {
   if (item.calculationMode === "baseSalaryPercentage") {
-    return field(pt.income.annualRate, numberInput("amount", item.amount));
+    return field(pt.income.annualRate, numberInput("amount", item.amount, INCOME_ITEM_LIMITS));
   }
   if (item.calculationMode === "monthlyBaseSalaryPercentage") {
-    return field(pt.income.monthlyRate, numberInput("amount", item.amount));
+    return field(pt.income.monthlyRate, numberInput("amount", item.amount, INCOME_ITEM_LIMITS));
   }
   if (item.calculationMode === "familyMember") {
-    return `${field(pt.income.memberAmount, numberInput("amount", item.amount))}${field(pt.income.familyMembers, numberInput("familyMembers", item.familyMembers, { min: 1, max: 20, step: 1 }))}`;
+    return `${field(pt.income.memberAmount, numberInput("amount", item.amount, INCOME_ITEM_LIMITS))}${field(pt.income.familyMembers, numberInput("familyMembers", item.familyMembers, INCOME_ITEM_LIMITS))}`;
   }
-  return field(pt.income.amount, numberInput("amount", item.amount));
+  return field(pt.income.amount, numberInput("amount", item.amount, INCOME_ITEM_LIMITS));
 }
 
 // Renders one deduction row, including the extra fields required for family insurance.
 function renderDeductionItem(item) {
   const isFamily = item.calculationMode === "healthInsuranceFamily";
   const amountField = item.calculationMode === "baseSalaryPercentage"
-    ? field(pt.deduction.rate, numberInput("amount", item.amount))
-    : field(pt.deduction.amount, numberInput("amount", item.amount));
+    ? field(pt.deduction.rate, numberInput("amount", item.amount, DEDUCTION_ITEM_LIMITS))
+    : field(pt.deduction.amount, numberInput("amount", item.amount, DEDUCTION_ITEM_LIMITS));
   const calculationFields = isFamily
-    ? `${field(pt.deduction.memberAmount, numberInput("amount", item.amount))}${field(pt.deduction.dependentAmount, numberInput("dependentAmount", item.dependentAmount))}${field(pt.deduction.dependents, numberInput("dependents", item.dependents, { min: 0, max: 20, step: 1 }))}`
+    ? `${field(pt.deduction.memberAmount, numberInput("amount", item.amount, DEDUCTION_ITEM_LIMITS))}${field(pt.deduction.dependentAmount, numberInput("dependentAmount", item.dependentAmount, DEDUCTION_ITEM_LIMITS))}${field(pt.deduction.dependents, numberInput("dependents", item.dependents, DEDUCTION_ITEM_LIMITS))}`
     : amountField;
 
   return `
@@ -110,7 +108,7 @@ function renderDeductionItem(item) {
         ${field(pt.deduction.label, `<input name="label" type="text" placeholder="Ex.: Seguro de saúde" value="${escapeHtml(item.label)}">`)}
         ${field(pt.deduction.calculation, select("calculationMode", item.calculationMode, [["fixed", pt.calculationModes.fixed], ["baseSalaryPercentage", pt.calculationModes.baseSalaryPercentage], ["healthInsuranceFamily", pt.calculationModes.healthInsuranceFamily]]))}
         ${calculationFields}
-        ${field(pt.deduction.payments, numberInput("payments", item.payments, { min: 1, max: 24, step: 1 }))}
+        ${field(pt.deduction.payments, numberInput("payments", item.payments, DEDUCTION_ITEM_LIMITS))}
       </div>
       <div class="entry-options entry-options-end"><button type="button" class="text-button danger" data-action="remove-deduction" aria-label="${pt.deduction.remove}">${pt.deduction.remove}</button></div>
     </fieldset>

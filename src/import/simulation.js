@@ -1,4 +1,18 @@
+import {
+  DEDUCTION_ITEM_LIMITS,
+  INCOME_ITEM_LIMITS,
+  isWithinLimit,
+  PROPOSAL_LIMITS,
+  SETTINGS_LIMITS,
+} from "../domain/constraints.js";
 import { INCOME_TYPES, MEAL_ALLOWANCE_PAYMENT_METHODS } from "../domain/proposal.js";
+import {
+  base64ToBytes,
+  deriveSimulationKey,
+  IV_LENGTH,
+  MIN_CIPHERTEXT_LENGTH,
+  SALT_LENGTH,
+} from "../simulation/crypto.js";
 import {
   ENCRYPTED_SIMULATION_FILE_FORMAT,
   PBKDF2_ITERATIONS,
@@ -31,7 +45,13 @@ export class SimulationFileError extends Error {
   }
 }
 
-// Inspects the format before asking for a password or presenting import actions.
+/**
+ * Inspects the format before asking for a password or presenting import actions.
+ *
+ * @param {string} fileText - Raw file contents.
+ * @returns {{ requiresPassword: boolean }} Whether the file is encrypted.
+ * @throws {SimulationFileError} When the file is not JSON or not a supported format.
+ */
 export function inspectSimulationFile(fileText) {
   const payload = parseJson(fileText);
   if (payload.format === SIMULATION_FILE_FORMAT) return { requiresPassword: false };
@@ -39,7 +59,14 @@ export function inspectSimulationFile(fileText) {
   throw new SimulationFileError("unsupportedFile");
 }
 
-// Decrypts when necessary, then validates and returns only fields used by the current application.
+/**
+ * Decrypts when necessary, then validates and returns only fields used by the current application.
+ *
+ * @param {string} fileText - Raw file contents.
+ * @param {string | null} [password] - Password for encrypted files.
+ * @returns {Promise<object>} The validated simulation.
+ * @throws {SimulationFileError} When the file cannot be decrypted or fails validation.
+ */
 export async function readSimulationFile(fileText, password = null) {
   const payload = parseJson(fileText);
   const simulationExport = payload.format === ENCRYPTED_SIMULATION_FILE_FORMAT
@@ -70,31 +97,13 @@ async function decryptSimulationExport(payload, password) {
   }
 
   try {
-    const salt = base64ToBytes(payload.encryption.salt);
-    const iv = base64ToBytes(payload.encryption.iv);
-    const ciphertext = base64ToBytes(payload.ciphertext);
-    if (salt.length !== 16 || iv.length !== 12 || ciphertext.length < 16) {
+    const salt = decodeBase64Field(payload.encryption.salt);
+    const iv = decodeBase64Field(payload.encryption.iv);
+    const ciphertext = decodeBase64Field(payload.ciphertext);
+    if (salt.length !== SALT_LENGTH || iv.length !== IV_LENGTH || ciphertext.length < MIN_CIPHERTEXT_LENGTH) {
       throw new SimulationFileError("invalidData");
     }
-    const keyMaterial = await crypto.subtle.importKey(
-      "raw",
-      new TextEncoder().encode(password),
-      "PBKDF2",
-      false,
-      ["deriveKey"],
-    );
-    const key = await crypto.subtle.deriveKey(
-      {
-        name: "PBKDF2",
-        salt,
-        iterations: PBKDF2_ITERATIONS,
-        hash: "SHA-256",
-      },
-      keyMaterial,
-      { name: "AES-GCM", length: 256 },
-      false,
-      ["decrypt"],
-    );
+    const key = await deriveSimulationKey(password, salt, "decrypt");
     const plaintext = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, ciphertext);
     return parseJson(new TextDecoder().decode(plaintext));
   } catch (error) {
@@ -126,8 +135,7 @@ function validateSimulationExport(simulationExport) {
 
   return {
     rnhEnabled: validateBoolean(simulation.rnhEnabled),
-    rnhLimit: validateNumber(simulation.rnhLimit, 0, 1),
-    socialSecurityRate: validateNumber(simulation.socialSecurityRate, 0, 1),
+    ...validateNumericFields(simulation, SETTINGS_LIMITS),
     proposals,
     selectedProposalId,
   };
@@ -151,10 +159,7 @@ function validateProposal(proposal) {
   return {
     id: validateIdentifier(proposal.id),
     name: validateText(proposal.name),
-    baseSalary: validateNumber(proposal.baseSalary, 0),
-    salaryMonths: validateInteger(proposal.salaryMonths, 1, 14),
-    mealAllowanceDaily: validateNumber(proposal.mealAllowanceDaily, 0),
-    mealAllowanceMonths: validateInteger(proposal.mealAllowanceMonths, 0, 12),
+    ...validateNumericFields(proposal, PROPOSAL_LIMITS),
     mealAllowancePaymentMethod: validateMealAllowancePaymentMethod(proposal.mealAllowancePaymentMethod),
     incomeItems,
     deductionItems,
@@ -169,10 +174,8 @@ function validateIncomeItem(item) {
     id: validateIdentifier(item.id),
     type: item.type,
     label: validateText(item.label),
-    amount: validateNumber(item.amount, 0),
-    familyMembers: validateInteger(item.familyMembers, 1, 20),
     calculationMode: item.calculationMode,
-    payments: validateInteger(item.payments, 1, 24),
+    ...validateNumericFields(item, INCOME_ITEM_LIMITS),
     subjectToIrs: validateBoolean(item.subjectToIrs),
     subjectToSs: validateBoolean(item.subjectToSs),
   };
@@ -186,11 +189,16 @@ function validateDeductionItem(item) {
     id: validateIdentifier(item.id),
     label: validateText(item.label),
     calculationMode: item.calculationMode,
-    amount: validateNumber(item.amount, 0),
-    payments: validateInteger(item.payments, 1, 24),
-    dependentAmount: validateNumber(item.dependentAmount, 0),
-    dependents: validateInteger(item.dependents, 0, 20),
+    ...validateNumericFields(item, DEDUCTION_ITEM_LIMITS),
   };
+}
+
+// Applies the same limits the editor enforces, so only values the UI could have produced are accepted.
+function validateNumericFields(source, limits) {
+  return Object.fromEntries(Object.entries(limits).map(([field, limit]) => {
+    if (!isWithinLimit(source[field], limit)) throw new SimulationFileError("invalidData");
+    return [field, source[field]];
+  }));
 }
 
 function validateMealAllowancePaymentMethod(value) {
@@ -210,10 +218,9 @@ function isValidEncryptionMetadata(metadata) {
     && typeof metadata.iv === "string";
 }
 
-function base64ToBytes(value) {
+function decodeBase64Field(value) {
   if (typeof value !== "string" || value.length === 0) throw new SimulationFileError("invalidData");
-  const binary = atob(value);
-  return Uint8Array.from(binary, (character) => character.charCodeAt(0));
+  return base64ToBytes(value);
 }
 
 function validateArray(value, validator) {
@@ -240,18 +247,6 @@ function validateText(value) {
 function validateBoolean(value) {
   if (typeof value !== "boolean") throw new SimulationFileError("invalidData");
   return value;
-}
-
-function validateNumber(value, minimum, maximum = Number.POSITIVE_INFINITY) {
-  if (typeof value !== "number" || !Number.isFinite(value) || value < minimum || value > maximum) {
-    throw new SimulationFileError("invalidData");
-  }
-  return value;
-}
-
-function validateInteger(value, minimum, maximum) {
-  if (!Number.isInteger(value)) throw new SimulationFileError("invalidData");
-  return validateNumber(value, minimum, maximum);
 }
 
 function isRecord(value) {
