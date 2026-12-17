@@ -1,3 +1,5 @@
+import { escapeHtml } from "./html.js";
+
 // Renders import prompts with locale copy supplied by the application layer.
 export function createImportDialog(dialog, copy) {
   return {
@@ -105,14 +107,4 @@ function promptForAction(dialog, copy, proposalCount) {
     renderOptions();
     dialog.showModal();
   });
-}
-
-// Escapes filenames and error details before placing them in generated dialog markup.
-function escapeHtml(value) {
-  return String(value)
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#039;");
 }

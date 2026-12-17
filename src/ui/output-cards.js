@@ -1,5 +1,7 @@
-import { formatMoney, formatPercent, roundCurrency } from "../calculator.js";
+import { roundCurrency } from "../calculator.js";
 import { pt } from "../i18n/pt.js";
+import { formatMoney, formatPercent } from "./format.js";
+import { escapeHtml } from "./html.js";
 
 // Results use calendar months for averages, independently of the proposal's salary payment count.
 const MONTHS_PER_YEAR = 12;
@@ -170,14 +172,4 @@ function totalDiscountsFor(result) {
 
 function discountsFor(line) {
   return roundCurrency(line.annualGross - line.annualNet);
-}
-
-// Escapes proposal and line labels before inserting them into generated HTML.
-function escapeHtml(value) {
-  return String(value)
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#039;");
 }

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { calculateProposal, resolveIrsRate, roundCurrency } from "../src/calculator.js";
+import { irsPt } from "../src/data/irs-pt-brackets.js";
 
 const noTaxTable = { brackets: [] };
 const fixedTaxTable = {
@@ -11,9 +12,32 @@ const fixedTaxTable = {
     abatements: { a: 1, b: 1, c: 0, d: 0 },
   }],
 };
+const realTable = { irsTable: irsPt, rnhEnabled: false };
+// Isolates gross amounts from taxes so calculation modes can be checked directly.
+const grossOnly = { irsTable: noTaxTable, rnhEnabled: false, socialSecurityRate: 0 };
+
+function proposal(overrides = {}) {
+  return {
+    id: "offer",
+    name: "Offer",
+    baseSalary: 0,
+    salaryMonths: 14,
+    mealAllowanceDaily: 0,
+    mealAllowanceMonths: 11,
+    mealAllowancePaymentMethod: "card",
+    incomeItems: [],
+    deductionItems: [],
+    ...overrides,
+  };
+}
+
+function lineAmount(result, label) {
+  return result.lines.find((line) => line.label === label)?.annualGross;
+}
 
 test("calculator returns a zero tax rate without taxable income or a matching bracket", () => {
   assert.equal(resolveIrsRate(0, { irsTable: fixedTaxTable, rnhEnabled: false }), 0);
+  assert.equal(resolveIrsRate(Number.NaN, { irsTable: fixedTaxTable, rnhEnabled: false }), 0);
   assert.equal(resolveIrsRate(1000, { irsTable: noTaxTable, rnhEnabled: false }), 0);
 });
 
@@ -67,4 +91,122 @@ test("calculator caps IRS withholding when the RNH limit is enabled", () => {
 
 test("currency rounding handles floating point values", () => {
   assert.equal(roundCurrency(1.005), 1.01);
+});
+
+// Expected rates are computed by hand from the published formula
+// (R x marginal rate - abatement) / R, so a transcription error in the table fails here.
+test("the 2026 IRS table produces the expected withholding rates", () => {
+  const expectedRates = [
+    [991, 0],
+    [1000, 0.0041], // 12.5% x R - 12.5% x 2.6 x (1372.15 - R)
+    [1500, 0.0628],
+    [3000, 0.1334],
+    [10000, 0.2793],
+    [30000, 0.3777],
+    [200_000_000, 0.4717],
+  ];
+
+  for (const [monthlyIncome, rate] of expectedRates) {
+    assert.equal(resolveIrsRate(monthlyIncome, realTable), rate, `monthly income ${monthlyIncome}`);
+  }
+});
+
+test("the 2026 IRS table is continuous at every bracket boundary", () => {
+  for (const { upperLimit } of irsPt.brackets.filter((bracket) => Number.isFinite(bracket.upperLimit))) {
+    const below = resolveIrsRate(upperLimit, realTable);
+    const above = resolveIrsRate(upperLimit + 0.01, realTable);
+    assert.ok(Math.abs(above - below) <= 0.0002, `jump at ${upperLimit}: ${below} -> ${above}`);
+  }
+});
+
+test("the RNH cap limits rates from the real table only when it is lower", () => {
+  assert.equal(resolveIrsRate(10000, { irsTable: irsPt, rnhEnabled: true, rnhLimit: 0.2 }), 0.2);
+  assert.equal(resolveIrsRate(3000, { irsTable: irsPt, rnhEnabled: true, rnhLimit: 0.2 }), 0.1334);
+});
+
+test("calculateProposal uses the 2026 table by default", () => {
+  const result = calculateProposal(proposal({ baseSalary: 3000 }), { rnhEnabled: false });
+
+  assert.equal(result.irsRate, 0.1334);
+  assert.equal(result.annualGross, 42000);
+  assert.equal(result.annualTaxes, -5602.8);
+  assert.equal(result.annualSocialSecurity, -4620);
+  assert.equal(result.annualNet, 31777.2);
+});
+
+test("every income and deduction calculation mode resolves the expected annual amount", () => {
+  const result = calculateProposal(proposal({
+    baseSalary: 2000,
+    incomeItems: [
+      { label: "Annual %", calculationMode: "baseSalaryPercentage", amount: 5, payments: 1, subjectToIrs: true },
+      { label: "Monthly %", calculationMode: "monthlyBaseSalaryPercentage", amount: 10, payments: 12, subjectToIrs: true },
+      { label: "Per member", calculationMode: "familyMember", amount: 50, familyMembers: 3, payments: 12 },
+      { label: "Fixed", calculationMode: "fixed", amount: 100, payments: 12 },
+    ],
+    deductionItems: [
+      { label: "Deduction %", calculationMode: "baseSalaryPercentage", amount: 1, payments: 12 },
+      { label: "Family insurance", calculationMode: "healthInsuranceFamily", amount: 30, dependentAmount: 20, dependents: 2, payments: 12 },
+      { label: "Fixed deduction", calculationMode: "fixed", amount: 10, payments: 12 },
+    ],
+  }), grossOnly);
+
+  assert.equal(lineAmount(result, "Annual %"), 1400);
+  assert.equal(lineAmount(result, "Monthly %"), 2400);
+  assert.equal(lineAmount(result, "Per member"), 1800);
+  assert.equal(lineAmount(result, "Fixed"), 1200);
+  assert.deepEqual(
+    ["Deduction %", "Family insurance", "Fixed deduction"].map((label) => result.lines.find((line) => line.label === label).annualNet),
+    [-280, -840, -120],
+  );
+  assert.equal(result.annualGross, 28000 + 1400 + 2400 + 1800 + 1200);
+  assert.equal(result.annualDeductions, 1240);
+  assert.equal(result.annualNet, 34800 - 1240);
+});
+
+test("meal allowance is split by the exemption limit of the selected payment method", () => {
+  const meal = { mealAllowanceDaily: 12, mealAllowanceMonths: 11 };
+  const card = calculateProposal(proposal({ ...meal, mealAllowancePaymentMethod: "card" }), grossOnly);
+  const cash = calculateProposal(proposal({ ...meal, mealAllowancePaymentMethod: "cash" }), grossOnly);
+  const unknown = calculateProposal(proposal({ ...meal, mealAllowancePaymentMethod: "voucher" }), grossOnly);
+
+  // 22 working days x 11 payments = 242 days.
+  assert.deepEqual([card.lines[1].annualGross, card.lines[2].annualGross], [2531.32, 372.68]);
+  assert.deepEqual([cash.lines[1].annualGross, cash.lines[2].annualGross], [1488.3, 1415.7]);
+  assert.deepEqual(unknown.lines.slice(1, 3), card.lines.slice(1, 3));
+});
+
+test("the taxable meal allowance is subject to IRS and Social Security, the exempt part is not", () => {
+  const result = calculateProposal(
+    proposal({ mealAllowanceDaily: 12, mealAllowancePaymentMethod: "cash" }),
+    { irsTable: fixedTaxTable, rnhEnabled: false, socialSecurityRate: 0.11 },
+  );
+  const [, exempt, taxable] = result.lines;
+
+  assert.equal(exempt.annualTaxes + exempt.annualSocialSecurity, 0);
+  assert.equal(taxable.annualTaxes, roundCurrency(-1415.7 * 0.2));
+  assert.equal(taxable.annualSocialSecurity, roundCurrency(-1415.7 * 0.11));
+});
+
+test("zero or empty salary payments do not leave other taxable income untaxed", () => {
+  const bonus = [{ calculationMode: "fixed", amount: 5000, payments: 1, subjectToIrs: true, subjectToSs: true }];
+
+  for (const salaryMonths of [0, ""]) {
+    const result = calculateProposal(proposal({ baseSalary: 3000, salaryMonths, incomeItems: bonus }), realTable);
+    assert.equal(result.irsRate, resolveIrsRate(5000, realTable), `salaryMonths ${JSON.stringify(salaryMonths)}`);
+    assert.ok(result.annualTaxes < 0);
+    assert.ok(Number.isFinite(result.annualNet));
+  }
+});
+
+test("negative inputs are treated as zero", () => {
+  const result = calculateProposal(proposal({
+    baseSalary: -3000,
+    mealAllowanceDaily: -5,
+    incomeItems: [{ calculationMode: "fixed", amount: -100, payments: 12, subjectToIrs: true }],
+    deductionItems: [{ calculationMode: "fixed", amount: -50, payments: 12 }],
+  }), realTable);
+
+  assert.equal(result.annualGross, 0);
+  assert.equal(result.annualNet, 0);
+  assert.equal(result.irsRate, 0);
 });

@@ -22,7 +22,8 @@ export const irsPt = {
     { upperLimit: 3389, marginalRate: 0.2570, abatements: { a: 1, b: 1, c: 370.72, d: 0 } },
     { upperLimit: 5965, marginalRate: 0.2881, abatements: { a: 1, b: 1, c: 476.12, d: 0 } },
     { upperLimit: 20265, marginalRate: 0.3843, abatements: { a: 1, b: 1, c: 1049.96, d: 0 } },
-    { upperLimit: 99999999, marginalRate: 0.4717, abatements: { a: 1, b: 1, c: 2821.13, d: 0 } },
+    // The top bracket is open-ended; a finite sentinel would leave larger incomes without a rate.
+    { upperLimit: Number.POSITIVE_INFINITY, marginalRate: 0.4717, abatements: { a: 1, b: 1, c: 2821.13, d: 0 } },
   ],
 };
 

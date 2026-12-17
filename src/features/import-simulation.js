@@ -41,8 +41,13 @@ export function initialiseSimulationImport({ state, openButton, fileInput, dialo
   });
 }
 
-// Applies the validated proposals and shared assumptions after replacement is confirmed.
-function replaceSimulation(state, importedSimulation) {
+/**
+ * Applies the validated proposals and shared assumptions after replacement is confirmed.
+ *
+ * @param {object} state - The in-memory application state, updated in place.
+ * @param {object} importedSimulation - A simulation returned by readSimulationFile.
+ */
+export function replaceSimulation(state, importedSimulation) {
   state.rnhEnabled = importedSimulation.rnhEnabled;
   state.rnhLimit = importedSimulation.rnhLimit;
   state.socialSecurityRate = importedSimulation.socialSecurityRate;
@@ -50,8 +55,14 @@ function replaceSimulation(state, importedSimulation) {
   state.selectedProposalId = importedSimulation.selectedProposalId;
 }
 
-// Adds fresh proposal copies while keeping the current simulation's shared assumptions.
-function addProposals(state, importedProposals) {
+/**
+ * Adds fresh proposal copies while keeping the current simulation's shared assumptions.
+ * Copies get new IDs so they can never collide with proposals already in memory.
+ *
+ * @param {object} state - The in-memory application state, updated in place.
+ * @param {object[]} importedProposals - Validated proposals; must not be empty.
+ */
+export function addProposals(state, importedProposals) {
   const proposals = importedProposals.map((proposal) => cloneProposal(proposal, proposal.name));
   state.proposals.push(...proposals);
   state.selectedProposalId = proposals[0].id;

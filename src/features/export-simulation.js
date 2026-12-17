@@ -22,8 +22,15 @@ export function initialiseSimulationExport({ state, openButton, dialog, copy }) 
 
 }
 
-// Prevents users from creating an encrypted export they cannot later decrypt.
-function validatePassword(password, passwordConfirmation, copy) {
+/**
+ * Prevents users from creating an encrypted export they cannot later decrypt.
+ *
+ * @param {string} password - The chosen password.
+ * @param {string} passwordConfirmation - The repeated password.
+ * @param {{ passwordMismatch: string, passwordMinimum: string }} copy - Localised error messages.
+ * @throws {Error} With a localised message when the passwords differ or are too short.
+ */
+export function validatePassword(password, passwordConfirmation, copy) {
   if (password !== passwordConfirmation) {
     throw new Error(copy.passwordMismatch);
   }
