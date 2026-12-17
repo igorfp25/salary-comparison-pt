@@ -1,5 +1,27 @@
 import { irsPt } from "./data/irs-pt-brackets.js";
-import { getMealTaxFreeDailyLimit } from "./data/mealAllowance-pt.js";
+import { getMealTaxFreeDailyLimit } from "./data/meal-allowance-pt.js";
+import { socialSecurityPt } from "./data/social-security-pt.js";
+
+// The withholding tables are designed around the standard 14 annual salary payments. The rate is
+// always looked up with annual taxable income spread over 14 payments, so offers with the same
+// annual income get the same rate whether they pay 12 or 14 salaries or spread pay into bonuses.
+// The goal is a fair annual comparison, not a payslip-by-payslip simulation.
+export const IRS_REFERENCE_PAYMENTS_PER_YEAR = 14;
+
+// Averages are over calendar months so offers with different payment counts can be compared.
+const MONTHS_PER_YEAR = 12;
+
+/**
+ * Line kinds returned by calculateProposal. The UI translates them, so the calculator stays
+ * free of user-facing text.
+ */
+export const LINE_KINDS = Object.freeze({
+  baseSalary: "baseSalary",
+  mealAllowanceExempt: "mealAllowanceExempt",
+  mealAllowanceTaxable: "mealAllowanceTaxable",
+  income: "income",
+  deduction: "deduction",
+});
 
 /**
  * Rounds monetary values to cents before they are presented or returned as totals.
@@ -20,13 +42,15 @@ export function roundCurrency(value) {
  * @param {object} input - The proposal to calculate.
  * @param {object} [config] - Overrides for the IRS table, rates and working-day assumption.
  * @returns {object} Annual totals, the applied IRS rate and the individual calculation lines.
+ *   Each line has a `kind` (see LINE_KINDS), the user's `label` (possibly empty) and, for
+ *   additional income, the income `type`.
  */
 export function calculateProposal(input, config = {}) {
   // Defaults provide a stable calculation baseline while allowing callers to override assumptions.
   const settings = {
     irsTable: irsPt,
-    socialSecurityRate: 0.11,
-    rnhEnabled: true,
+    socialSecurityRate: socialSecurityPt.employeeRate,
+    rnhEnabled: false,
     rnhLimit: 0.2,
     workingDaysPerMonth: 22,
     ...config,
@@ -37,53 +61,48 @@ export function calculateProposal(input, config = {}) {
   const baseSalaryBasis = { monthly: baseSalary, annual: annualBaseSalary };
   const incomeItems = Array.isArray(input.incomeItems) ? input.incomeItems : [];
   const deductionItems = Array.isArray(input.deductionItems) ? input.deductionItems : [];
-  // The statutory exemption limit depends solely on the selected payment method.
-  const mealTaxFreeDailyLimit = getMealTaxFreeDailyLimit(input.mealAllowancePaymentMethod);
 
+  const meal = mealAllowanceSplit(input, settings);
+  const incomeAmounts = incomeItems.map((item) => annualIncomeAmount(item, baseSalaryBasis));
   const annualTaxableForIrs = annualBaseSalary
-    + incomeItems
-      .filter((item) => item.subjectToIrs)
-      .reduce((total, item) => total + annualIncomeAmount(item, baseSalaryBasis), 0)
-    + annualTaxableMealAmount(input, mealTaxFreeDailyLimit, settings);
-  // IRS brackets are resolved from the monthly taxable amount. With no salary payments, other
-  // taxable income is treated as a single payment rather than dividing by zero (which would
-  // match no bracket and silently leave that income untaxed).
-  const monthlyDeductible = annualTaxableForIrs / Math.max(salaryMonths, 1);
-  const irsRate = resolveIrsRate(monthlyDeductible, settings);
+    + meal.annualTaxable
+    + incomeItems.reduce((total, item, index) => total + (item.subjectToIrs ? incomeAmounts[index] : 0), 0);
+  const monthlyTaxableIncome = annualTaxableForIrs / IRS_REFERENCE_PAYMENTS_PER_YEAR;
+  const irsRate = resolveIrsRate(monthlyTaxableIncome, settings);
+  const ssRate = settings.socialSecurityRate;
 
-  const salary = incomeLine("Salário base", annualBaseSalary, true, true, irsRate, settings.socialSecurityRate);
-  const meals = mealAllowanceLines(input, mealTaxFreeDailyLimit, settings, irsRate);
-  const incomeLines = incomeItems.map((item) => incomeLine(
-    incomeLabel(item),
-    annualIncomeAmount(item, baseSalaryBasis),
+  const salaryLine = incomeLine({ kind: LINE_KINDS.baseSalary }, annualBaseSalary, true, true, irsRate, ssRate);
+  const mealLines = [
+    incomeLine({ kind: LINE_KINDS.mealAllowanceExempt }, meal.annualExempt, false, false, irsRate, ssRate),
+    incomeLine({ kind: LINE_KINDS.mealAllowanceTaxable }, meal.annualTaxable, true, true, irsRate, ssRate),
+  ];
+  const incomeLines = incomeItems.map((item, index) => incomeLine(
+    { kind: LINE_KINDS.income, type: item.type, label: item.label ?? "" },
+    incomeAmounts[index],
     Boolean(item.subjectToIrs),
     Boolean(item.subjectToSs),
     irsRate,
-    settings.socialSecurityRate,
+    ssRate,
   ));
   const deductionLines = deductionItems.map((item) => deductionLine(
-    item.label || "Desconto sem descrição",
+    { kind: LINE_KINDS.deduction, label: item.label ?? "" },
     annualDeductionAmount(item, annualBaseSalary),
   ));
-  const lines = [salary, meals.taxFree, meals.taxable, ...incomeLines, ...deductionLines];
+  const earningLines = [salaryLine, ...mealLines, ...incomeLines];
+  const lines = [...earningLines, ...deductionLines];
   const totals = lines.reduce(addLine, emptyTotals());
-  const annualIncome = salary.annualGross + meals.taxFree.annualGross + meals.taxable.annualGross
-    + incomeLines.reduce((total, line) => total + line.annualGross, 0);
 
   return {
     id: input.id,
     name: input.name,
-    settings,
-    monthlyDeductible: roundCurrency(monthlyDeductible),
+    monthlyTaxableIncome: roundCurrency(monthlyTaxableIncome),
     irsRate,
-    totalCostToCompany: roundCurrency(annualIncome),
-    annualGross: roundCurrency(annualIncome),
+    annualGross: roundCurrency(earningLines.reduce((total, line) => total + line.annualGross, 0)),
     annualDeductions: roundCurrency(-deductionLines.reduce((total, line) => total + line.annualNet, 0)),
     annualTaxes: roundCurrency(totals.annualTaxes),
     annualSocialSecurity: roundCurrency(totals.annualSocialSecurity),
     annualNet: roundCurrency(totals.annualNet),
-    averageMonthlyNet: roundCurrency(totals.annualNet / 12),
-    netSalaryAndBonus: roundCurrency(salary.annualNet + incomeLines.reduce((total, line) => total + line.annualNet, 0)),
+    averageMonthlyNet: roundCurrency(totals.annualNet / MONTHS_PER_YEAR),
     lines: lines.map(roundLine),
   };
 }
@@ -111,36 +130,27 @@ export function resolveIrsRate(monthlyTaxableIncome, settings) {
     : Math.max(calculatedRate, 0);
 }
 
-function incomeLine(label, annualGross, subjectToIrs, subjectToSs, irsRate, socialSecurityRate) {
+function incomeLine(identity, annualGross, subjectToIrs, subjectToSs, irsRate, socialSecurityRate) {
   const annualTaxes = subjectToIrs ? -annualGross * irsRate : 0;
   const annualSocialSecurity = subjectToSs ? -annualGross * socialSecurityRate : 0;
-  return { label, annualGross, annualTaxes, annualSocialSecurity, annualNet: annualGross + annualTaxes + annualSocialSecurity };
+  return { ...identity, annualGross, annualTaxes, annualSocialSecurity, annualNet: annualGross + annualTaxes + annualSocialSecurity };
 }
 
 // Deductions reduce net income without changing gross income or statutory taxes in this model.
-function deductionLine(label, annualDeduction) {
-  return { label, annualGross: 0, annualTaxes: 0, annualSocialSecurity: 0, annualNet: -annualDeduction };
+function deductionLine(identity, annualDeduction) {
+  return { ...identity, annualGross: 0, annualTaxes: 0, annualSocialSecurity: 0, annualNet: -annualDeduction };
 }
 
-// Splits the meal allowance into tax-free and taxable components using the configured daily limit.
-function mealAllowanceLines(input, taxFreeDailyLimit, settings, irsRate) {
+// Splits the annual meal allowance at the statutory daily limit for the selected payment method:
+// the part above the limit is subject to IRS and Social Security, the rest is exempt.
+function mealAllowanceSplit(input, settings) {
   const dailyAllowance = number(input.mealAllowanceDaily);
-  const payments = number(input.mealAllowanceMonths, 11);
-  const taxFreeDaily = Math.min(dailyAllowance, taxFreeDailyLimit);
-  const taxableDaily = Math.max(dailyAllowance - taxFreeDailyLimit, 0);
-  const annualTaxFree = taxFreeDaily * settings.workingDaysPerMonth * payments;
-  const annualTaxable = taxableDaily * settings.workingDaysPerMonth * payments;
+  const workingDays = settings.workingDaysPerMonth * number(input.mealAllowanceMonths, 11);
+  const taxFreeDailyLimit = getMealTaxFreeDailyLimit(input.mealAllowancePaymentMethod);
   return {
-    taxFree: incomeLine("Subsídio de alimentação isento", annualTaxFree, false, false, irsRate, settings.socialSecurityRate),
-    taxable: incomeLine("Subsídio de alimentação sujeito", annualTaxable, true, true, irsRate, settings.socialSecurityRate),
+    annualExempt: Math.min(dailyAllowance, taxFreeDailyLimit) * workingDays,
+    annualTaxable: Math.max(dailyAllowance - taxFreeDailyLimit, 0) * workingDays,
   };
-}
-
-// Returns only the taxable meal component for inclusion in the IRS base.
-function annualTaxableMealAmount(input, taxFreeDailyLimit, settings) {
-  return Math.max(number(input.mealAllowanceDaily) - taxFreeDailyLimit, 0)
-    * settings.workingDaysPerMonth
-    * number(input.mealAllowanceMonths, 11);
 }
 
 // Supports the calculation modes exposed by the additional-income form.
@@ -160,17 +170,6 @@ function annualDeductionAmount(item, annualBaseSalary) {
     return (number(item.amount) + number(item.dependentAmount) * number(item.dependents)) * payments;
   }
   return number(item.amount) * payments;
-}
-
-// Uses a specific label when supplied, otherwise falls back to the selected income type.
-function incomeLabel(item) {
-  return item.label || {
-    annualBonus: "Bónus de desempenho anual",
-    carAllowance: "Subsídio de viatura",
-    transportAllowance: "Subsídio de transporte/combustível",
-    remoteWorkAllowance: "Subsídio de teletrabalho",
-    otherPayment: "Outro pagamento",
-  }[item.type] || "Rendimento adicional";
 }
 
 // Builds the accumulator used to combine individual compensation lines.

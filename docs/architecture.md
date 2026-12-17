@@ -27,7 +27,8 @@ index.html
 src/app.js ---------------------------> src/calculator.js
     |                                      |
     |                                      +--> src/data/irs-pt-brackets.js
-    |                                      +--> src/data/mealAllowance-pt.js
+    |                                      +--> src/data/meal-allowance-pt.js
+    |                                      +--> src/data/social-security-pt.js
     |
     +--> src/domain/proposal.js
     +--> src/domain/constraints.js <------------------------------+
@@ -55,7 +56,9 @@ src/app.js ---------------------------> src/calculator.js
 
 `src/domain/constraints.js` defines the allowed range of every numeric proposal, item, and setting field. The editor clamps typed values to these limits (an empty field becomes the minimum while typing and the field shows the applied value once committed), the input card uses them for its `min`/`max`/`step` attributes, and the import validator rejects anything outside them. Sharing one definition guarantees that every simulation the UI can produce can be exported and imported again.
 
-The initial in-memory state contains two examples: `(exemplo) Atual` and `(exemplo) Nova oferta`. Shared calculation assumptions currently include the RNH cap toggle and limit, plus the 11% employee Social Security rate. The UI treats that Social Security rate as statutory and resets it to 11% when rendering, including after an imported replacement.
+The initial in-memory state contains two examples: `(exemplo) Atual` and `(exemplo) Nova oferta`. Shared calculation assumptions currently include the RNH cap toggle (off by default, since RNH is closed to new entrants) and its limit. The 11% employee Social Security rate is statutory: it is read from `src/data/social-security-pt.js`, is not part of the in-memory state, and is not taken from imported files.
+
+Which detail groups the user has collapsed is presentation-only state, held by `src/app.js` outside the simulation state so it is never exported and survives result re-renders.
 
 ## Calculation engine
 
@@ -66,21 +69,37 @@ The engine:
 - calculates annual base salary from the monthly amount and number of salary payments;
 - resolves annual amounts for additional income and deductions;
 - splits meal allowance into tax-free and taxable portions using the chosen cash/card daily limit, working-day assumption, and payment count;
-- determines the IRS withholding rate from monthly taxable income and the configured bracket table;
+- determines the IRS withholding rate from the configured bracket table, looking it up with annual taxable income divided by 14 (`IRS_REFERENCE_PAYMENTS_PER_YEAR`), the standard number of payments the tables are designed for;
 - optionally caps the calculated IRS rate using the RNH limit;
 - applies the configured employee Social Security rate to applicable compensation lines; and
 - rounds returned monetary totals and lines to cents.
 
-As a last line of defence the engine coerces non-finite inputs to their defaults and negative inputs to zero, and resolves the IRS rate with at least one payment as the divisor, so a proposal with zero salary payments still taxes its other income. The top IRS bracket is open-ended (`Infinity`).
+As a last line of defence the engine coerces non-finite inputs to their defaults and negative inputs to zero, so a proposal with zero salary payments still taxes its other income. The top IRS bracket is open-ended (`Infinity`).
 
-The current default assumptions are 22 working days per month, 11% employee Social Security, and an enabled 20% RNH cap. Callers may override these settings when using the calculation module directly.
+The current default assumptions are 22 working days per month, 11% employee Social Security, and a disabled 20% RNH cap. Callers may override these settings when using the calculation module directly.
+
+### Modelling choices
+
+The project's goal is to compare offers by **annual net income**, not to simulate individual payslips or the annual IRS return:
+
+- The IRS rate comes from the official withholding tables but depends only on annual taxable income. Using a fixed divisor of 14 means two offers with the same annual income get the same rate, whether they pay 12 or 14 salaries or move part of the pay into bonuses. Dividing by each offer's own payment count would make 12-payment offers look worse for the same annual income.
+- One rate is applied to every IRS-liable line of the year. Real withholding varies month to month, and the annual IRS return can still produce a refund or payment; deductions and that annual settlement are out of scope.
+- Monthly figures are annual totals divided by 12, purely to compare offers with different payment counts.
+- The withholding table is fixed to "married, single earner, no dependants". Selectable household situations (and, with them, an annual IRS liability calculation) are a future feature.
+
+The UI states these points in short notes under the summary cards (`pt.results.notes`).
+
+### Result lines
+
+Each line has a `kind` (`LINE_KINDS`: base salary, exempt or taxable meal allowance, additional income, deduction), the user's own `label` when given, and the income `type` for additional income. The calculator returns no user-facing text; `lineLabel` in `src/ui/output-cards.js` resolves the displayed label from `src/i18n/pt.js`.
 
 ## Versioned regulatory data
 
 Regulatory inputs are isolated from the UI and engine logic:
 
-- `src/data/irs-pt-brackets.js` contains the 2026 Portuguese Category A withholding brackets for mainland Portugal, married with one income and no dependants.
-- `src/data/mealAllowance-pt.js` contains 2026 meal-allowance exemption limits: EUR 6.15 per day when paid in cash and EUR 10.46 per day when paid by card.
+- `src/data/irs-pt-brackets.js` contains the 2026 Portuguese Category A withholding brackets for mainland Portugal, married with one income and no dependants (Despacho n.º 233-A/2026, table III).
+- `src/data/social-security-pt.js` contains the 11% employee Social Security rate.
+- `src/data/meal-allowance-pt.js` contains 2026 meal-allowance exemption limits: EUR 6.15 per day when paid in cash and EUR 10.46 per day when paid by card.
 
 These values require periodic review. Updating a tax year should preserve the source and effective-date metadata and be accompanied by calculation tests.
 
@@ -89,10 +108,11 @@ These values require periodic review. Updating a tax year should preserve the so
 UI modules generate the interactive browser interface while keeping business rules outside the rendering code:
 
 - `src/ui/input-card.js` renders the selected proposal editor and its dynamic income and deduction rows.
-- `src/ui/output-cards.js` renders summary comparison cards and detailed line-item tables. It also manages accessible show/hide controls for detailed lines.
+- `src/ui/output-cards.js` renders summary comparison cards, the notes explaining the estimates, and detailed line-item tables. It also manages accessible show/hide controls for detailed lines and keeps a collapsed group collapsed across re-renders.
+- `src/ui/format.js` formats money and percentages for the active locale.
 - `src/ui/collapsible-panel.js` manages the accessible collapsed state of the configuration panel.
 - `src/ui/import-dialog.js` and `src/ui/export-dialog.js` render and manage the import/export dialogs.
-- `src/i18n/pt.js` centralizes current Portuguese UI copy for the modular UI components and feature dialogs.
+- `src/i18n/pt.js` holds all Portuguese UI copy, including example names, export filenames, and result-line labels; `src/i18n/format-message.js` fills `{placeholders}` in translated messages. The static page skeleton in `index.html` is still written in Portuguese directly.
 
 The interface escapes user-provided proposal names, labels, identifiers, filenames, and messages before placing them in generated HTML. `src/ui/html.js` provides the shared escaping helper, and `src/ui/proposal-select.js` renders the proposal selector.
 

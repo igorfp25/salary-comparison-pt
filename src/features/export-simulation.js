@@ -1,7 +1,16 @@
 import { createEncryptedSimulationExport, createSimulationExport, downloadJson } from "../export/simulation.js";
+import { formatMessage } from "../i18n/format-message.js";
 import { createExportDialog } from "../ui/export-dialog.js";
 
-// Connects the export UI with the current in-memory simulation state.
+/**
+ * Connects the export UI with the current in-memory simulation state.
+ *
+ * @param {object} options
+ * @param {object} options.state - The in-memory application state.
+ * @param {HTMLElement} options.openButton - Button that opens the export dialog.
+ * @param {HTMLDialogElement} options.dialog - The export dialog element.
+ * @param {object} options.copy - Localised export copy.
+ */
 export function initialiseSimulationExport({ state, openButton, dialog, copy }) {
   const exportDialog = createExportDialog(dialog, copy);
 
@@ -12,10 +21,10 @@ export function initialiseSimulationExport({ state, openButton, dialog, copy }) 
     const simulationExport = createSimulationExport(state);
     if (password !== null) {
       validatePassword(password, passwordConfirmation, copy);
-      const encryptedExport = await createEncryptedSimulationExport(simulationExport, password);
-      downloadJson(encryptedExport, `${exportFilename()}-protegida.json`);
+      const encryptedExport = await encryptOrExplain(simulationExport, password, copy);
+      downloadJson(encryptedExport, exportFilename(copy.protectedFilename));
     } else {
-      downloadJson(simulationExport, `${exportFilename()}.json`);
+      downloadJson(simulationExport, exportFilename(copy.filename));
     }
     exportDialog.close();
   });
@@ -39,7 +48,17 @@ export function validatePassword(password, passwordConfirmation, copy) {
   }
 }
 
+// Encryption failures come from the browser in English and without context; show localised copy instead.
+async function encryptOrExplain(simulationExport, password, copy) {
+  if (!globalThis.crypto?.subtle) throw new Error(copy.encryptionUnsupported);
+  try {
+    return await createEncryptedSimulationExport(simulationExport, password);
+  } catch {
+    throw new Error(copy.unknownError);
+  }
+}
+
 // Uses an ISO date to create a predictable, filesystem-safe default filename.
-function exportFilename() {
-  return `simulacao-salarial-${new Date().toISOString().slice(0, 10)}`;
+function exportFilename(template) {
+  return `${formatMessage(template, { date: new Date().toISOString().slice(0, 10) })}.json`;
 }

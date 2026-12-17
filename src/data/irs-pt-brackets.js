@@ -1,15 +1,19 @@
-// Defines the versioned IRS withholding data consumed by the calculation engine.
-/* Formula to apply: Compensation x Rate - abatements - Additional abatments x number of dependents.
-Fórmula a aplicar: Remuneração x Taxa - Parcela a abater - Parcela adicional a abater x nº dependentes.
+/**
+ * Versioned IRS withholding table consumed by the calculation engine.
+ *
+ * Formula: Remuneration x Rate - Abatement - Additional abatement x number of dependants.
+ * (Fórmula: Remuneração x Taxa - Parcela a abater - Parcela adicional a abater x nº dependentes.)
+ * Abatements are encoded as a x b x (c - d x R) so both the fixed and the remuneration-dependent
+ * abatements of the lower brackets keep their official shape.
+ *
+ * Keep tax-year metadata alongside the brackets so future updates remain traceable.
  */
-
-// Keep tax-year metadata alongside brackets so future updates remain traceable.
 export const irsPt = {
   year: 2026,
   category: "A",
   area: "Continente",
   label: "Casado - único titular, sem dependentes",
-  sourceNote: "",
+  sourceNote: "Despacho n.º 233-A/2026, de 6 de janeiro (tabela III, trabalho dependente)",
   brackets: [
     { upperLimit: 991, marginalRate: 0, abatements: { a: 0, b: 0, c: 0, d: 0 } },
     { upperLimit: 1042, marginalRate: 0.125, abatements: { a: 0.125, b: 2.6, c: 1372.15, d: 1 } },

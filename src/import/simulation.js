@@ -133,9 +133,13 @@ function validateSimulationExport(simulationExport) {
     throw new SimulationFileError("invalidData");
   }
 
+  // socialSecurityRate is part of the version 1 contract and must be valid, but the app always
+  // applies the statutory rate, so it is not returned.
+  const settings = validateNumericFields(simulation, SETTINGS_LIMITS);
+
   return {
     rnhEnabled: validateBoolean(simulation.rnhEnabled),
-    ...validateNumericFields(simulation, SETTINGS_LIMITS),
+    rnhLimit: settings.rnhLimit,
     proposals,
     selectedProposalId,
   };

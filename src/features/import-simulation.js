@@ -4,7 +4,17 @@ import { createImportDialog } from "../ui/import-dialog.js";
 
 const MAX_IMPORT_FILE_SIZE = 5 * 1024 * 1024;
 
-// Connects file selection and user decisions to the in-memory simulation state.
+/**
+ * Connects file selection and user decisions to the in-memory simulation state.
+ *
+ * @param {object} options
+ * @param {object} options.state - The in-memory application state.
+ * @param {HTMLElement} options.openButton - Button that opens the file picker.
+ * @param {HTMLInputElement} options.fileInput - Hidden file input.
+ * @param {HTMLDialogElement} options.dialog - Dialog used for password, action and error prompts.
+ * @param {object} options.copy - Localised import copy.
+ * @param {() => void} options.render - Re-renders the application after state changes.
+ */
 export function initialiseSimulationImport({ state, openButton, fileInput, dialog, copy, render }) {
   const importDialog = createImportDialog(dialog, copy);
 
@@ -50,7 +60,6 @@ export function initialiseSimulationImport({ state, openButton, fileInput, dialo
 export function replaceSimulation(state, importedSimulation) {
   state.rnhEnabled = importedSimulation.rnhEnabled;
   state.rnhLimit = importedSimulation.rnhLimit;
-  state.socialSecurityRate = importedSimulation.socialSecurityRate;
   state.proposals = importedSimulation.proposals;
   state.selectedProposalId = importedSimulation.selectedProposalId;
 }

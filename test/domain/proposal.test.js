@@ -31,3 +31,7 @@ test("cloning a proposal creates new identifiers for the proposal and its items"
   assert.notEqual(clone.deductionItems[0].id, proposal.deductionItems[0].id);
   assert.equal(clone.incomeItems[0].amount, proposal.incomeItems[0].amount);
 });
+
+test("proposals have no built-in display name so callers supply localised text", () => {
+  assert.equal(createProposal().name, "");
+});
