@@ -8,6 +8,9 @@ import {
 
 const MAX_PROPOSALS = 1000;
 const MAX_ITEMS_PER_PROPOSAL = 100;
+// Identifiers are always created with crypto.randomUUID(). Accepting only that shape keeps
+// untrusted files from smuggling markup into DOM attributes that are keyed by these IDs.
+const IDENTIFIER_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const INCOME_CALCULATION_MODES = new Set([
   "fixed",
   "baseSalaryPercentage",
@@ -116,7 +119,7 @@ function validateSimulationExport(simulationExport) {
   }
   validateUniqueIds(proposals);
 
-  const selectedProposalId = validateRequiredString(simulation.selectedProposalId);
+  const selectedProposalId = validateIdentifier(simulation.selectedProposalId);
   if (!proposals.some((proposal) => proposal.id === selectedProposalId)) {
     throw new SimulationFileError("invalidData");
   }
@@ -146,7 +149,7 @@ function validateProposal(proposal) {
   validateUniqueIds(deductionItems);
 
   return {
-    id: validateRequiredString(proposal.id),
+    id: validateIdentifier(proposal.id),
     name: validateText(proposal.name),
     baseSalary: validateNumber(proposal.baseSalary, 0),
     salaryMonths: validateInteger(proposal.salaryMonths, 1, 14),
@@ -163,7 +166,7 @@ function validateIncomeItem(item) {
     throw new SimulationFileError("invalidData");
   }
   return {
-    id: validateRequiredString(item.id),
+    id: validateIdentifier(item.id),
     type: item.type,
     label: validateText(item.label),
     amount: validateNumber(item.amount, 0),
@@ -180,7 +183,7 @@ function validateDeductionItem(item) {
     throw new SimulationFileError("invalidData");
   }
   return {
-    id: validateRequiredString(item.id),
+    id: validateIdentifier(item.id),
     label: validateText(item.label),
     calculationMode: item.calculationMode,
     amount: validateNumber(item.amount, 0),
@@ -224,8 +227,8 @@ function validateUniqueIds(items) {
   }
 }
 
-function validateRequiredString(value) {
-  if (typeof value !== "string" || value.length === 0) throw new SimulationFileError("invalidData");
+function validateIdentifier(value) {
+  if (typeof value !== "string" || !IDENTIFIER_PATTERN.test(value)) throw new SimulationFileError("invalidData");
   return value;
 }
 

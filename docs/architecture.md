@@ -87,7 +87,7 @@ UI modules generate the interactive browser interface while keeping business rul
 - `src/ui/import-dialog.js` and `src/ui/export-dialog.js` render and manage the import/export dialogs.
 - `src/i18n/pt.js` centralizes current Portuguese UI copy for the modular UI components and feature dialogs.
 
-The interface escapes user-provided proposal names, labels, filenames, and messages before placing them in generated HTML.
+The interface escapes user-provided proposal names, labels, identifiers, filenames, and messages before placing them in generated HTML. `src/ui/html.js` provides the shared escaping helper, and `src/ui/proposal-select.js` renders the proposal selector.
 
 ## Local import and export
 
@@ -101,13 +101,15 @@ Simulation portability is implemented as separate feature, transport, and file-c
 
 Plain files use the versioned `salary-comparison-pt` format (currently version 1). Encrypted files use `salary-comparison-pt-encrypted`. Encryption and decryption occur locally with Web Crypto: AES-256-GCM, a random 16-byte salt, a random 12-byte IV, and PBKDF2-SHA-256 with 600,000 iterations. Passwords are never written into export files or persisted by the application.
 
-Imports are capped at 5 MiB and undergo structural, type, range, collection-size, and identifier-uniqueness validation. The import layer accepts older proposal exports that omit the meal-allowance payment method and defaults them to card payment. Users may either replace the current state after confirmation or add imported proposals as fresh clones while keeping the current shared assumptions.
+Imports are capped at 5 MiB and undergo structural, type, range, collection-size, identifier-format, and identifier-uniqueness validation. Proposal and item identifiers must be UUIDs, matching what the application generates, because they are rendered into DOM attributes. The import layer accepts older proposal exports that omit the meal-allowance payment method and defaults them to card payment. Users may either replace the current state after confirmation or add imported proposals as fresh clones while keeping the current shared assumptions.
 
 ## Privacy and security boundaries
 
 The application keeps entered data in browser memory and does not send it to a server. Exported files may contain sensitive salary information, so the export dialog warns users and offers password protection.
 
 Import files are untrusted input. They are validated before use, and encrypted imports are rejected when their cryptographic metadata, password, or ciphertext cannot be verified. The validation limits proposal and nested-item counts to protect the browser from excessively large structured data.
+
+`index.html` declares a Content Security Policy through a `<meta>` tag, because GitHub Pages cannot set response headers. It allows only same-origin scripts, styles, and images, and sets `connect-src 'none'` so the browser itself blocks any network request from the page. Any future change that needs a new source must update this policy deliberately.
 
 The technical privacy policy is maintained in `docs/privacy.md`.
 

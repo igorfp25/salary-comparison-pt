@@ -1,6 +1,7 @@
 import { INCOME_TYPES, MEAL_ALLOWANCE_PAYMENT_METHODS } from "../domain/proposal.js";
 import { getMealTaxFreeDailyLimit } from "../data/mealAllowance-pt.js";
 import { pt } from "../i18n/pt.js";
+import { escapeHtml } from "./html.js";
 
 // Formats monetary values using the active locale's currency conventions.
 const currency = new Intl.NumberFormat(pt.locale, {
@@ -17,14 +18,6 @@ const numberInput = (name, value, options = {}) => `
 const field = (label, input) => `<label>${label}${input}</label>`;
 
 const readOnlyField = (label, value) => field(label, `<output class="read-only-value">${value}</output>`);
-
-// Escapes user-entered labels before interpolating them into generated HTML.
-const escapeHtml = (value) => String(value)
-  .replaceAll("&", "&amp;")
-  .replaceAll("<", "&lt;")
-  .replaceAll(">", "&gt;")
-  .replaceAll('"', "&quot;")
-  .replaceAll("'", "&#039;");
 
 export function renderInputCard(form, proposal) {
   // Re-rendering from state keeps the dynamic rows and their values in sync after every change.
@@ -68,7 +61,7 @@ function renderIncomeItem(item) {
   const calculationFields = incomeCalculationFields(item);
 
   return `
-    <fieldset class="entry-row" data-kind="income" data-id="${item.id}">
+    <fieldset class="entry-row" data-kind="income" data-id="${escapeHtml(item.id)}">
       <legend>Rendimento adicional</legend>
       <div class="entry-main-grid">
         ${field(pt.income.type, select("type", item.type, INCOME_TYPES.map((type) => [type, pt.incomeTypes[type]])))}
@@ -111,7 +104,7 @@ function renderDeductionItem(item) {
     : amountField;
 
   return `
-    <fieldset class="entry-row" data-kind="deduction" data-id="${item.id}">
+    <fieldset class="entry-row" data-kind="deduction" data-id="${escapeHtml(item.id)}">
       <legend>Desconto ou encargo</legend>
       <div class="entry-main-grid deduction-grid">
         ${field(pt.deduction.label, `<input name="label" type="text" placeholder="Ex.: Seguro de saúde" value="${escapeHtml(item.label)}">`)}

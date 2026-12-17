@@ -7,7 +7,7 @@ import {
   readSimulationFile,
   SimulationFileError,
 } from "../../src/import/simulation.js";
-import { createProposal } from "../../src/domain/proposal.js";
+import { createDeductionItem, createIncomeItem, createProposal } from "../../src/domain/proposal.js";
 import {
   ENCRYPTED_SIMULATION_FILE_FORMAT,
   SIMULATION_FILE_FORMAT,
@@ -98,6 +98,50 @@ test("selected proposal must be present in the imported proposal list", async ()
   payload.simulation.selectedProposalId = "missing-proposal";
 
   await assert.rejects(readSimulationFile(JSON.stringify(payload)), { code: "invalidData" });
+});
+
+test("proposals with income and deduction items are imported with their identifiers", async () => {
+  const { fileText } = makeFileText();
+  const payload = JSON.parse(fileText);
+  const income = createIncomeItem("carAllowance");
+  const deduction = createDeductionItem();
+  payload.simulation.proposals[0].incomeItems = [income];
+  payload.simulation.proposals[0].deductionItems = [deduction];
+
+  const simulation = await readSimulationFile(JSON.stringify(payload));
+  assert.equal(simulation.proposals[0].incomeItems[0].id, income.id);
+  assert.equal(simulation.proposals[0].deductionItems[0].id, deduction.id);
+});
+
+test("identifiers that are not UUIDs are rejected so they cannot inject markup", async () => {
+  const injectedId = "\"><img src=x onerror=alert(1)>";
+  const { fileText } = makeFileText();
+  const base = JSON.parse(fileText);
+  base.simulation.proposals[0].incomeItems = [createIncomeItem("carAllowance")];
+  base.simulation.proposals[0].deductionItems = [createDeductionItem()];
+
+  const mutations = {
+    proposal: (payload) => {
+      payload.simulation.proposals[0].id = injectedId;
+      payload.simulation.selectedProposalId = injectedId;
+    },
+    incomeItem: (payload) => { payload.simulation.proposals[0].incomeItems[0].id = injectedId; },
+    deductionItem: (payload) => { payload.simulation.proposals[0].deductionItems[0].id = injectedId; },
+    emptyProposalId: (payload) => {
+      payload.simulation.proposals[0].id = "";
+      payload.simulation.selectedProposalId = "";
+    },
+  };
+
+  for (const [name, mutate] of Object.entries(mutations)) {
+    const payload = structuredClone(base);
+    mutate(payload);
+    await assert.rejects(
+      readSimulationFile(JSON.stringify(payload)),
+      { code: "invalidData" },
+      `${name} identifier should be rejected`,
+    );
+  }
 });
 
 test("plain exports carry the expected file contract", () => {
