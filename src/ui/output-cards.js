@@ -1,4 +1,4 @@
-import { roundCurrency } from "../calculator.js";
+import { LINE_KINDS, roundCurrency } from "../calculator.js";
 import { pt } from "../i18n/pt.js";
 import { formatMoney, formatPercent } from "./format.js";
 import { escapeHtml } from "./html.js";
@@ -6,7 +6,13 @@ import { escapeHtml } from "./html.js";
 // Results use calendar months for averages, independently of the proposal's salary payment count.
 const MONTHS_PER_YEAR = 12;
 
-// Renders the high-level comparison cards for all calculated proposals.
+/**
+ * Renders the high-level comparison cards for all calculated proposals, followed by short notes
+ * explaining what the estimates represent.
+ *
+ * @param {{ innerHTML: string }} container - The summary results element.
+ * @param {object[]} results - Results from calculateProposal, in display order.
+ */
 export function renderSummaryResults(container, results) {
   const copy = pt.results.summary;
   const best = findBestResult(results);
@@ -22,11 +28,21 @@ export function renderSummaryResults(container, results) {
     <div class="summary-cards">
       ${results.map((result) => renderSummaryCard(result, best, copy, results.length)).join("")}
     </div>
+    <ul class="results-notes">
+      ${pt.results.notes.map((note) => `<li>${note}</li>`).join("")}
+    </ul>
   `;
 }
 
-// Renders the per-line annual and monthly calculation breakdown.
-export function renderDetailedResults(container, results) {
+/**
+ * Renders the per-line annual and monthly calculation breakdown.
+ *
+ * @param {{ innerHTML: string }} container - The detailed results element.
+ * @param {object[]} results - Results from calculateProposal, in display order.
+ * @param {Set<string>} [collapsedProposalIds] - Proposals whose lines start hidden, so a collapse
+ *   chosen by the user survives re-renders.
+ */
+export function renderDetailedResults(container, results, collapsedProposalIds = new Set()) {
   const copy = pt.results.details;
 
   container.innerHTML = `
@@ -51,15 +67,21 @@ export function renderDetailedResults(container, results) {
               <th scope="col">${copy.annualNet}</th>
             </tr>
           </thead>
-          ${results.map((result) => renderProposalDetails(result, copy)).join("")}
+          ${results.map((result) => renderProposalDetails(result, copy, collapsedProposalIds.has(result.id))).join("")}
         </table>
       </div>
     </article>
   `;
 }
 
-// Handles detail toggles through one delegated listener that survives result re-renders.
-export function initialiseDetailedResultToggles(container) {
+/**
+ * Handles detail toggles through one delegated listener that survives result re-renders.
+ *
+ * @param {HTMLElement} container - The detailed results element.
+ * @param {Set<string>} [collapsedProposalIds] - Updated with the proposals the user collapses;
+ *   pass the same set to renderDetailedResults.
+ */
+export function initialiseDetailedResultToggles(container, collapsedProposalIds = new Set()) {
   container.addEventListener("click", (event) => {
     const button = event.target.closest("button[data-action='toggle-details']");
     if (!button) return;
@@ -71,7 +93,23 @@ export function initialiseDetailedResultToggles(container) {
     });
     button.setAttribute("aria-expanded", String(!isExpanded));
     button.textContent = isExpanded ? button.dataset.showLabel : button.dataset.hideLabel;
+
+    if (isExpanded) collapsedProposalIds.add(button.dataset.proposalId);
+    else collapsedProposalIds.delete(button.dataset.proposalId);
   });
+}
+
+/**
+ * Resolves the display label of a calculation line: the user's own description when given,
+ * otherwise the translated name of the income type or line kind.
+ *
+ * @param {{ kind: string, type?: string, label?: string }} line - A line from calculateProposal.
+ * @returns {string} Unescaped label text.
+ */
+export function lineLabel(line) {
+  if (line.label) return line.label;
+  if (line.kind === LINE_KINDS.income && pt.incomeTypes[line.type]) return pt.incomeTypes[line.type];
+  return pt.results.lines[line.kind] ?? pt.results.lines.income;
 }
 
 // Highlights the best annual-net result only when there is more than one proposal to compare.
@@ -106,28 +144,29 @@ function bestResultNotice(best, copy) {
   `;
 }
 
-function renderProposalDetails(result, copy) {
+function renderProposalDetails(result, copy, isCollapsed) {
+  const toggleLabel = isCollapsed ? copy.showLines : copy.hideLines;
   return `
     <tbody class="proposal-details">
       <tr class="proposal-group-row">
         <th colspan="7" scope="rowgroup">
           <div class="proposal-group-heading">
             <div><span>${copy.proposal}</span>${escapeHtml(result.name)}</div>
-            <button type="button" class="details-toggle" data-action="toggle-details" data-show-label="${copy.showLines}" data-hide-label="${copy.hideLines}" aria-expanded="true">${copy.hideLines}</button>
+            <button type="button" class="details-toggle" data-action="toggle-details" data-proposal-id="${escapeHtml(result.id)}" data-show-label="${copy.showLines}" data-hide-label="${copy.hideLines}" aria-expanded="${!isCollapsed}">${toggleLabel}</button>
           </div>
         </th>
       </tr>
-      ${result.lines.filter(hasNonZeroAmounts).map((line) => renderDetailLine(line)).join("")}
+      ${result.lines.filter(hasNonZeroAmounts).map((line) => renderDetailLine(line, isCollapsed)).join("")}
       ${renderTotalRow(result, copy)}
     </tbody>
   `;
 }
 
-function renderDetailLine(line) {
+function renderDetailLine(line, isHidden) {
   const annualDiscounts = discountsFor(line);
   return `
-    <tr class="detail-line">
-      <th scope="row">${escapeHtml(line.label)}</th>
+    <tr class="detail-line"${isHidden ? " hidden" : ""}>
+      <th scope="row">${escapeHtml(lineLabel(line))}</th>
       <td>${formatMoney(line.annualGross / MONTHS_PER_YEAR)}</td>
       <td>${formatMoney(line.annualGross)}</td>
       <td>${formatMoney(annualDiscounts / MONTHS_PER_YEAR)}</td>

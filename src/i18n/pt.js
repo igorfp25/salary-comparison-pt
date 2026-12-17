@@ -1,6 +1,14 @@
 // Portuguese UI copy is grouped by feature to make future locale modules structurally compatible.
 export const pt = {
   locale: "pt-PT",
+  examples: {
+    current: "(exemplo) Atual",
+    newOffer: "(exemplo) Nova oferta",
+  },
+  configuration: {
+    hide: "Ocultar",
+    show: "Mostrar configuração",
+  },
   importSimulation: {
     button: "Importar simulação",
     passwordTitle: "Desbloquear ficheiro protegido",
@@ -46,8 +54,12 @@ export const pt = {
     cancel: "Cancelar",
     download: "Descarregar JSON",
     unknownError: "Não foi possível exportar a simulação.",
+    encryptionUnsupported: "Este navegador não permite proteger o ficheiro com palavra-passe.",
+    filename: "simulacao-salarial-{date}",
+    protectedFilename: "simulacao-salarial-{date}-protegida",
   },
   proposal: {
+    defaultName: "Proposta {number}",
     name: "Nome da proposta",
     baseSalary: "Salário base mensal",
     salaryMonths: "Pagamentos de salário por ano",
@@ -68,11 +80,17 @@ export const pt = {
   },
   sections: {
     mandatory: "Dados obrigatórios",
+    mandatoryScope: "Por proposta",
     income: "Rendimentos adicionais",
+    incomeDescription: "Pagamentos além do salário base e subsídio de alimentação.",
+    incomeEmpty: "Ainda não adicionou rendimentos adicionais.",
     deductions: "Descontos e encargos",
+    deductionsEmpty: "Ainda não adicionou descontos ou encargos.",
   },
   income: {
+    legend: "Rendimento adicional",
     label: "Descrição",
+    labelPlaceholder: "Opcional",
     type: "Tipo",
     calculation: "Cálculo",
     amount: "Valor por pagamento",
@@ -87,7 +105,9 @@ export const pt = {
     remove: "Remover rendimento",
   },
   deduction: {
+    legend: "Desconto ou encargo",
     label: "Descrição",
+    labelPlaceholder: "Ex.: Seguro de saúde",
     calculation: "Cálculo",
     amount: "Valor por desconto",
     rate: "% do salário base anual",
@@ -121,7 +141,7 @@ export const pt = {
       annualNet: "Líquido anual",
       averageMonthlyNet: "Média mensal líquida",
       annualGross: "Bruto anual",
-      irsRate: "IRS aplicado",
+      irsRate: "Taxa de IRS estimada",
       totalDiscounts: "Descontos totais",
       bestBadge: "Melhor proposta",
     },
@@ -140,6 +160,18 @@ export const pt = {
       total: "Total",
       showLines: "Mostrar rubricas",
       hideLines: "Ocultar rubricas",
+    },
+    // Short, always-visible notes under the results explaining what the estimates represent.
+    notes: [
+      "O IRS é estimado com as tabelas oficiais de retenção na fonte, aplicadas ao rendimento anual. Não inclui deduções nem o acerto anual da declaração de IRS.",
+      "Os valores mensais são médias (total anual ÷ 12), para comparar propostas com diferente número de pagamentos. Não correspondem ao valor recebido em cada mês.",
+    ],
+    lines: {
+      baseSalary: "Salário base",
+      mealAllowanceExempt: "Subsídio de alimentação isento",
+      mealAllowanceTaxable: "Subsídio de alimentação sujeito",
+      income: "Rendimento adicional",
+      deduction: "Desconto sem descrição",
     },
   },
 };

@@ -22,7 +22,13 @@ const INCOME_DEFAULTS = {
   otherPayment: { calculationMode: "fixed", payments: 1, subjectToIrs: true, subjectToSs: true },
 };
 
-export function createProposal(name = "Nova proposta") {
+/**
+ * Creates an empty proposal with the standard Portuguese defaults (14 salary and 11 meal payments).
+ *
+ * @param {string} [name] - Display name; callers supply localised text.
+ * @returns {object} A new proposal with a fresh UUID.
+ */
+export function createProposal(name = "") {
   // IDs are generated locally so proposals can be selected and cloned without persistence.
   return {
     id: crypto.randomUUID(),
@@ -37,6 +43,12 @@ export function createProposal(name = "Nova proposta") {
   };
 }
 
+/**
+ * Creates an additional-income item with the defaults for its type.
+ *
+ * @param {string} [type] - One of INCOME_TYPES; unknown types use the "otherPayment" defaults.
+ * @returns {object} A new income item with a fresh UUID.
+ */
 export function createIncomeItem(type = "otherPayment") {
   const defaults = INCOME_DEFAULTS[type] ?? INCOME_DEFAULTS.otherPayment;
   return {
@@ -49,6 +61,11 @@ export function createIncomeItem(type = "otherPayment") {
   };
 }
 
+/**
+ * Creates a fixed monthly deduction item.
+ *
+ * @returns {object} A new deduction item with a fresh UUID.
+ */
 export function createDeductionItem() {
   return {
     id: crypto.randomUUID(),
@@ -61,6 +78,13 @@ export function createDeductionItem() {
   };
 }
 
+/**
+ * Copies a proposal under a new name, giving the copy and all of its items new IDs.
+ *
+ * @param {object} proposal - The proposal to copy.
+ * @param {string} name - Display name for the copy.
+ * @returns {object} The independent copy.
+ */
 export function cloneProposal(proposal, name) {
   // Nested items receive new IDs to avoid collisions with the source proposal in the UI.
   return {

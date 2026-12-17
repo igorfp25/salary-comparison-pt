@@ -1,13 +1,22 @@
+import { formatMessage } from "../i18n/format-message.js";
 import { escapeHtml } from "./html.js";
 
-// Renders import prompts with locale copy supplied by the application layer.
+/**
+ * Renders import prompts with locale copy supplied by the application layer.
+ *
+ * @param {HTMLDialogElement} dialog - The dialog element reused for every prompt.
+ * @param {object} copy - Localised import copy.
+ * @returns {{ requestPassword: (fileName: string) => Promise<string | null>,
+ *   requestAction: (proposalCount: number) => Promise<"add" | "replace" | null>,
+ *   showError: (message: string) => void }} Prompt functions; null means the user cancelled.
+ */
 export function createImportDialog(dialog, copy) {
   return {
     requestPassword(fileName) {
       dialog.innerHTML = `
         <form id="import-password-form" method="dialog">
           <h2 id="import-dialog-title">${copy.passwordTitle}</h2>
-          <p class="dialog-note">${copy.passwordDescription.replace("{fileName}", escapeHtml(fileName))}</p>
+          <p class="dialog-note">${formatMessage(copy.passwordDescription, { fileName: escapeHtml(fileName) })}</p>
           <label>
             ${copy.password}
             <input id="import-password" type="password" autocomplete="current-password" required>
@@ -62,7 +71,7 @@ function promptForAction(dialog, copy, proposalCount) {
     function renderOptions() {
       const proposalDescription = proposalCount === 1
         ? copy.singleProposal
-        : copy.multipleProposals.replace("{count}", proposalCount);
+        : formatMessage(copy.multipleProposals, { count: proposalCount });
       const addLabel = proposalCount === 1 ? copy.addSingle : copy.addMultiple;
 
       dialog.innerHTML = `

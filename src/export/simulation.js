@@ -1,3 +1,4 @@
+import { socialSecurityPt } from "../data/social-security-pt.js";
 import { bytesToBase64, deriveSimulationKey, IV_LENGTH, SALT_LENGTH } from "../simulation/crypto.js";
 import {
   ENCRYPTED_SIMULATION_FILE_FORMAT,
@@ -20,7 +21,9 @@ export function createSimulationExport(state) {
     simulation: {
       rnhEnabled: state.rnhEnabled,
       rnhLimit: state.rnhLimit,
-      socialSecurityRate: state.socialSecurityRate,
+      // Part of file-format version 1. The app always applies the statutory rate, but the field
+      // is still written so files stay readable by earlier versions of the app.
+      socialSecurityRate: socialSecurityPt.employeeRate,
       proposals: state.proposals,
       selectedProposalId: state.selectedProposalId,
     },

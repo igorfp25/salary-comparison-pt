@@ -614,6 +614,18 @@ dialog h2 {
   font-size: 0.9rem;
 }
 
+.results-notes {
+  display: grid;
+  gap: 4px;
+  max-width: 760px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--muted);
+  font-size: 0.76rem;
+  line-height: 1.45;
+}
+
 .details-card {
   padding: 18px;
 }

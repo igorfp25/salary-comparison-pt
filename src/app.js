@@ -3,27 +3,32 @@ import { clampToLimit, getFieldLimit, SETTINGS_LIMITS } from "./domain/constrain
 import { cloneProposal, createDeductionItem, createIncomeItem, createProposal } from "./domain/proposal.js";
 import { initialiseSimulationExport } from "./features/export-simulation.js";
 import { initialiseSimulationImport } from "./features/import-simulation.js";
+import { socialSecurityPt } from "./data/social-security-pt.js";
+import { formatMessage } from "./i18n/format-message.js";
 import { pt } from "./i18n/pt.js";
 import { initialiseCollapsiblePanel } from "./ui/collapsible-panel.js";
+import { formatPercent } from "./ui/format.js";
 import { renderInputCard } from "./ui/input-card.js";
 import { initialiseDetailedResultToggles, renderDetailedResults, renderSummaryResults } from "./ui/output-cards.js";
 import { renderProposalSelect } from "./ui/proposal-select.js";
 
-// The employee contribution is a statutory application setting, not a user-editable assumption.
-const SOCIAL_SECURITY_RATE = 0.11;
-
 // Initialise the two comparison examples shown when the application first loads.
-const currentProposal = { ...createProposal("(exemplo) Atual"), baseSalary: 1500 };
-const newProposal = { ...createProposal("(exemplo) Nova oferta"), baseSalary: 2000 };
+const currentProposal = { ...createProposal(pt.examples.current), baseSalary: 1500 };
+const newProposal = { ...createProposal(pt.examples.newOffer), baseSalary: 2000 };
 
 // The complete application state remains in memory and is never persisted automatically.
+// The employee Social Security rate is statutory, so it is read from src/data rather than stored here.
 const state = {
-  rnhEnabled: true,
+  // RNH is closed to new entrants, so most users should not have the cap applied by default.
+  rnhEnabled: false,
   rnhLimit: 0.2,
-  socialSecurityRate: SOCIAL_SECURITY_RATE,
   proposals: [currentProposal, newProposal],
   selectedProposalId: currentProposal.id,
 };
+
+// Presentation-only state: proposals whose detail lines the user has collapsed. Kept outside the
+// simulation state so it is never exported, and so it survives the frequent result re-renders.
+const collapsedDetailProposalIds = new Set();
 
 const form = document.querySelector("#proposal-form");
 const proposalSelect = document.querySelector("#proposal-select");
@@ -33,14 +38,14 @@ const rnhToggle = document.querySelector("#rnh-enabled");
 const rnhLimit = document.querySelector("#rnh-limit");
 const ssRate = document.querySelector("#ss-rate");
 
-initialiseDetailedResultToggles(detailedResults);
+initialiseDetailedResultToggles(detailedResults, collapsedDetailProposalIds);
 
 initialiseCollapsiblePanel({
   panel: document.querySelector("#configuration-panel"),
   content: document.querySelector("#configuration-content"),
   toggle: document.querySelector("#toggle-configuration"),
-  expandedLabel: "Ocultar",
-  collapsedLabel: "Mostrar configuração",
+  expandedLabel: pt.configuration.hide,
+  collapsedLabel: pt.configuration.show,
 });
 
 // The export feature receives its copy and current state as dependencies.
@@ -55,7 +60,10 @@ initialiseSimulationExport({
 
 document.querySelector("#add-proposal").addEventListener("click", () => {
   // Cloning preserves the current proposal's inputs while assigning independent identifiers.
-  const proposal = cloneProposal(selectedProposal(), `Proposta ${state.proposals.length + 1}`);
+  const proposal = cloneProposal(
+    selectedProposal(),
+    formatMessage(pt.proposal.defaultName, { number: state.proposals.length + 1 }),
+  );
   state.proposals.push(proposal);
   state.selectedProposalId = proposal.id;
   render();
@@ -194,8 +202,6 @@ function replaceIncomeType(itemId, type) {
 
 // Keeps all UI regions derived from the same in-memory state.
 function render() {
-  // Imports may contain historic rates; the current interface always applies the statutory rate.
-  state.socialSecurityRate = SOCIAL_SECURITY_RATE;
   renderSelect();
   renderForm();
   renderResults();
@@ -209,17 +215,17 @@ function renderForm() {
   renderInputCard(form, selectedProposal());
   rnhToggle.checked = state.rnhEnabled;
   rnhLimit.value = toPercentInput(state.rnhLimit);
-  ssRate.textContent = `${SOCIAL_SECURITY_RATE * 100}%`;
+  ssRate.textContent = formatPercent(socialSecurityPt.employeeRate);
 }
 
 function renderResults() {
   const results = state.proposals.map((proposal) => calculateProposal(proposal, {
     rnhEnabled: state.rnhEnabled,
     rnhLimit: state.rnhLimit,
-    socialSecurityRate: state.socialSecurityRate,
+    socialSecurityRate: socialSecurityPt.employeeRate,
   }));
   renderSummaryResults(summaryResults, results);
-  renderDetailedResults(detailedResults, results);
+  renderDetailedResults(detailedResults, results, collapsedDetailProposalIds);
 }
 
 render();

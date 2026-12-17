@@ -1,6 +1,7 @@
 import { DEDUCTION_ITEM_LIMITS, INCOME_ITEM_LIMITS, PROPOSAL_LIMITS } from "../domain/constraints.js";
 import { INCOME_TYPES, MEAL_ALLOWANCE_PAYMENT_METHODS } from "../domain/proposal.js";
-import { getMealTaxFreeDailyLimit } from "../data/mealAllowance-pt.js";
+import { getMealTaxFreeDailyLimit } from "../data/meal-allowance-pt.js";
+import { formatMessage } from "../i18n/format-message.js";
 import { pt } from "../i18n/pt.js";
 import { formatMoney } from "./format.js";
 import { escapeHtml } from "./html.js";
@@ -17,12 +18,18 @@ const field = (label, input) => `<label>${label}${input}</label>`;
 
 const readOnlyField = (label, value) => field(label, `<output class="read-only-value">${value}</output>`);
 
+/**
+ * Renders the editor for one proposal, including its dynamic income and deduction rows.
+ *
+ * @param {{ innerHTML: string }} form - The proposal form element.
+ * @param {object} proposal - The proposal being edited.
+ */
 export function renderInputCard(form, proposal) {
   // Re-rendering from state keeps the dynamic rows and their values in sync after every change.
   const mealTaxFreeDailyLimit = getMealTaxFreeDailyLimit(proposal.mealAllowancePaymentMethod);
   form.innerHTML = `
     <section class="input-section">
-      <div class="section-heading"><h2>${pt.sections.mandatory}</h2><span>Por proposta</span></div>
+      <div class="section-heading"><h2>${pt.sections.mandatory}</h2><span>${pt.sections.mandatoryScope}</span></div>
       <div class="mandatory-fields">
         ${mandatoryRow(pt.mandatoryGroups.proposal, field(pt.proposal.name, `<input name="name" type="text" autocomplete="off" value="${escapeHtml(proposal.name)}">`))}
         ${mandatoryRow(pt.mandatoryGroups.baseSalary, 
@@ -38,16 +45,16 @@ export function renderInputCard(form, proposal) {
       </div>
     </section>
     <section class="input-section">
-      <div class="section-heading"><div><h2>${pt.sections.income}</h2><p>Pagamentos além do salário base e subsídio de alimentação.</p></div></div>
+      <div class="section-heading"><div><h2>${pt.sections.income}</h2><p>${pt.sections.incomeDescription}</p></div></div>
       <div id="income-items" class="item-list">
-        ${proposal.incomeItems.map(renderIncomeItem).join("") || emptyState("Ainda não adicionou rendimentos adicionais.")}
+        ${proposal.incomeItems.map(renderIncomeItem).join("") || emptyState(pt.sections.incomeEmpty)}
       </div>
       <button class="add-row" type="button" data-action="add-income">+ ${pt.income.add}</button>
     </section>
     <section class="input-section">
       <div class="section-heading"><div><h2>${pt.sections.deductions}</h2><p>${pt.deduction.note}</p></div></div>
       <div id="deduction-items" class="item-list">
-        ${proposal.deductionItems.map(renderDeductionItem).join("") || emptyState("Ainda não adicionou descontos ou encargos.")}
+        ${proposal.deductionItems.map(renderDeductionItem).join("") || emptyState(pt.sections.deductionsEmpty)}
       </div>
       <button class="add-row" type="button" data-action="add-deduction">+ ${pt.deduction.add}</button>
     </section>
@@ -60,10 +67,10 @@ function renderIncomeItem(item) {
 
   return `
     <fieldset class="entry-row" data-kind="income" data-id="${escapeHtml(item.id)}">
-      <legend>Rendimento adicional</legend>
+      <legend>${pt.income.legend}</legend>
       <div class="entry-main-grid">
         ${field(pt.income.type, select("type", item.type, INCOME_TYPES.map((type) => [type, pt.incomeTypes[type]])))}
-        ${field(pt.income.label, `<input name="label" type="text" placeholder="Opcional" value="${escapeHtml(item.label)}">`)}
+        ${field(pt.income.label, `<input name="label" type="text" placeholder="${pt.income.labelPlaceholder}" value="${escapeHtml(item.label)}">`)}
         ${field(pt.income.calculation, select("calculationMode", item.calculationMode, [["fixed", pt.calculationModes.fixed], ["baseSalaryPercentage", pt.calculationModes.baseSalaryPercentage], ["monthlyBaseSalaryPercentage", pt.calculationModes.monthlyBaseSalaryPercentage], ["familyMember", pt.calculationModes.familyMember]]))}
         ${calculationFields}
         ${field(pt.income.payments, numberInput("payments", item.payments, INCOME_ITEM_LIMITS))}
@@ -103,9 +110,9 @@ function renderDeductionItem(item) {
 
   return `
     <fieldset class="entry-row" data-kind="deduction" data-id="${escapeHtml(item.id)}">
-      <legend>Desconto ou encargo</legend>
+      <legend>${pt.deduction.legend}</legend>
       <div class="entry-main-grid deduction-grid">
-        ${field(pt.deduction.label, `<input name="label" type="text" placeholder="Ex.: Seguro de saúde" value="${escapeHtml(item.label)}">`)}
+        ${field(pt.deduction.label, `<input name="label" type="text" placeholder="${pt.deduction.labelPlaceholder}" value="${escapeHtml(item.label)}">`)}
         ${field(pt.deduction.calculation, select("calculationMode", item.calculationMode, [["fixed", pt.calculationModes.fixed], ["baseSalaryPercentage", pt.calculationModes.baseSalaryPercentage], ["healthInsuranceFamily", pt.calculationModes.healthInsuranceFamily]]))}
         ${calculationFields}
         ${field(pt.deduction.payments, numberInput("payments", item.payments, DEDUCTION_ITEM_LIMITS))}
@@ -126,9 +133,4 @@ function mandatoryRow(title, fields) {
 
 function emptyState(message) {
   return `<p class="empty-state">${message}</p>`;
-}
-
-// Replaces named placeholders so translated messages can control their word order.
-function formatMessage(template, values) {
-  return template.replace(/\{(\w+)\}/g, (placeholder, key) => values[key] ?? placeholder);
 }

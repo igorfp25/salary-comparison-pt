@@ -9,7 +9,6 @@ function currentState() {
   return {
     rnhEnabled: true,
     rnhLimit: 0.2,
-    socialSecurityRate: 0.11,
     proposals: [proposal],
     selectedProposalId: proposal.id,
   };
@@ -21,7 +20,6 @@ function importedSimulation() {
   return {
     rnhEnabled: false,
     rnhLimit: 0.3,
-    socialSecurityRate: 0.11,
     proposals: [first, second],
     selectedProposalId: second.id,
   };

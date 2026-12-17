@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { calculateProposal, resolveIrsRate, roundCurrency } from "../src/calculator.js";
+import {
+  calculateProposal,
+  IRS_REFERENCE_PAYMENTS_PER_YEAR,
+  LINE_KINDS,
+  resolveIrsRate,
+  roundCurrency,
+} from "../src/calculator.js";
 import { irsPt } from "../src/data/irs-pt-brackets.js";
 
 const noTaxTable = { brackets: [] };
@@ -76,7 +82,7 @@ test("calculator applies income, meal allowance, deductions and statutory contri
     workingDaysPerMonth: 20,
   });
 
-  assert.equal(result.totalCostToCompany, 44100);
+  assert.equal(result.annualGross, 44100);
   assert.equal(result.irsRate, 0.2);
   assert.equal(result.annualTaxes, -8119.76);
   assert.equal(result.annualSocialSecurity, -4059.88);
@@ -188,11 +194,16 @@ test("the taxable meal allowance is subject to IRS and Social Security, the exem
 });
 
 test("zero or empty salary payments do not leave other taxable income untaxed", () => {
-  const bonus = [{ calculationMode: "fixed", amount: 5000, payments: 1, subjectToIrs: true, subjectToSs: true }];
+  const bonus = [{ calculationMode: "fixed", amount: 50000, payments: 1, subjectToIrs: true, subjectToSs: true }];
 
   for (const salaryMonths of [0, ""]) {
     const result = calculateProposal(proposal({ baseSalary: 3000, salaryMonths, incomeItems: bonus }), realTable);
-    assert.equal(result.irsRate, resolveIrsRate(5000, realTable), `salaryMonths ${JSON.stringify(salaryMonths)}`);
+    assert.equal(
+      result.irsRate,
+      resolveIrsRate(50000 / IRS_REFERENCE_PAYMENTS_PER_YEAR, realTable),
+      `salaryMonths ${JSON.stringify(salaryMonths)}`,
+    );
+    assert.ok(result.irsRate > 0);
     assert.ok(result.annualTaxes < 0);
     assert.ok(Number.isFinite(result.annualNet));
   }
@@ -209,4 +220,47 @@ test("negative inputs are treated as zero", () => {
   assert.equal(result.annualGross, 0);
   assert.equal(result.annualNet, 0);
   assert.equal(result.irsRate, 0);
+});
+
+test("offers with the same annual income get the same IRS rate regardless of payment schedule", () => {
+  const fourteenPayments = calculateProposal(proposal({ baseSalary: 3000, salaryMonths: 14 }), realTable);
+  const twelvePayments = calculateProposal(proposal({ baseSalary: 3500, salaryMonths: 12 }), realTable);
+  const withBonus = calculateProposal(proposal({
+    baseSalary: 2500,
+    salaryMonths: 14,
+    incomeItems: [{ calculationMode: "fixed", amount: 7000, payments: 1, subjectToIrs: true, subjectToSs: true }],
+  }), realTable);
+
+  for (const result of [fourteenPayments, twelvePayments, withBonus]) {
+    assert.equal(result.annualGross, 42000);
+    assert.equal(result.irsRate, 0.1334);
+    assert.equal(result.annualNet, 31777.2);
+  }
+  assert.equal(fourteenPayments.monthlyTaxableIncome, 3000);
+});
+
+test("the RNH cap is disabled by default", () => {
+  const result = calculateProposal(proposal({ baseSalary: 10000 }));
+
+  assert.equal(result.irsRate, 0.2793);
+});
+
+test("result lines carry a kind and the user's label instead of display text", () => {
+  const result = calculateProposal(proposal({
+    baseSalary: 2000,
+    mealAllowanceDaily: 12,
+    incomeItems: [{ type: "carAllowance", label: "", calculationMode: "fixed", amount: 100, payments: 12 }],
+    deductionItems: [{ label: "Seguro", calculationMode: "fixed", amount: 10, payments: 12 }],
+  }), grossOnly);
+
+  assert.deepEqual(
+    result.lines.map(({ kind, type, label }) => ({ kind, type, label })),
+    [
+      { kind: LINE_KINDS.baseSalary, type: undefined, label: undefined },
+      { kind: LINE_KINDS.mealAllowanceExempt, type: undefined, label: undefined },
+      { kind: LINE_KINDS.mealAllowanceTaxable, type: undefined, label: undefined },
+      { kind: LINE_KINDS.income, type: "carAllowance", label: "" },
+      { kind: LINE_KINDS.deduction, type: undefined, label: "Seguro" },
+    ],
+  );
 });

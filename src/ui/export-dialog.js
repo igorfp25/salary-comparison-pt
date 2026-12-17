@@ -1,4 +1,12 @@
-// Renders and manages the export dialog while keeping its copy injectable for future locales.
+/**
+ * Renders and manages the export dialog while keeping its copy injectable for future locales.
+ *
+ * @param {HTMLDialogElement} dialog - The export dialog element.
+ * @param {object} copy - Localised export copy.
+ * @returns {{ open: () => void, close: () => void,
+ *   onSubmit: (handler: (values: { password: string | null, passwordConfirmation: string }) => Promise<void>) => void }}
+ *   Dialog controls; handler errors are shown inside the dialog.
+ */
 export function createExportDialog(dialog, copy) {
   dialog.innerHTML = `
     <form id="export-form" method="dialog">
@@ -25,7 +33,7 @@ export function createExportDialog(dialog, copy) {
       <p id="export-error" class="form-error" role="alert" hidden></p>
       <div class="dialog-actions">
         <button id="cancel-export" type="button" class="secondary">${copy.cancel}</button>
-        <button type="submit">${copy.download}</button>
+        <button id="submit-export" type="submit">${copy.download}</button>
       </div>
     </form>
   `;
@@ -36,6 +44,7 @@ export function createExportDialog(dialog, copy) {
   const password = dialog.querySelector("#export-password");
   const passwordConfirmation = dialog.querySelector("#export-password-confirmation");
   const error = dialog.querySelector("#export-error");
+  const submitButton = dialog.querySelector("#submit-export");
 
   // Clears transient password and validation state before each dialog session.
   function reset() {
@@ -69,6 +78,10 @@ export function createExportDialog(dialog, copy) {
     onSubmit(handler) {
       form.addEventListener("submit", async (event) => {
         event.preventDefault();
+        // Password derivation takes a noticeable moment; block repeated submissions meanwhile
+        // so one click produces exactly one download.
+        if (submitButton.disabled) return;
+        submitButton.disabled = true;
         error.hidden = true;
         try {
           await handler({
@@ -79,6 +92,8 @@ export function createExportDialog(dialog, copy) {
           // Surface expected validation or encryption failures without closing the dialog.
           error.textContent = submissionError instanceof Error ? submissionError.message : copy.unknownError;
           error.hidden = false;
+        } finally {
+          submitButton.disabled = false;
         }
       });
     },

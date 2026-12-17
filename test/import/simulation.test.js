@@ -13,6 +13,7 @@ import {
   INCOME_ITEM_LIMITS,
   PROPOSAL_LIMITS,
 } from "../../src/domain/constraints.js";
+import { socialSecurityPt } from "../../src/data/social-security-pt.js";
 import { createDeductionItem, createIncomeItem, createProposal } from "../../src/domain/proposal.js";
 import {
   ENCRYPTED_SIMULATION_FILE_FORMAT,
@@ -254,4 +255,19 @@ test("plain exports carry the expected file contract", () => {
   assert.equal(payload.format, SIMULATION_FILE_FORMAT);
   assert.equal(payload.version, 1);
   assert.equal(typeof payload.exportedAt, "string");
+});
+
+test("exports always carry the statutory Social Security rate, which imports do not return", async () => {
+  const proposal = createProposal("Offer");
+  const snapshot = createSimulationExport({
+    rnhEnabled: false,
+    rnhLimit: 0.2,
+    proposals: [proposal],
+    selectedProposalId: proposal.id,
+  });
+
+  assert.equal(snapshot.simulation.socialSecurityRate, socialSecurityPt.employeeRate);
+  const imported = await readSimulationFile(JSON.stringify(snapshot));
+  assert.equal(Object.hasOwn(imported, "socialSecurityRate"), false);
+  assert.equal(imported.rnhEnabled, false);
 });
