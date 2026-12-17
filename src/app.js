@@ -6,6 +6,7 @@ import { pt } from "./i18n/pt.js";
 import { initialiseCollapsiblePanel } from "./ui/collapsible-panel.js";
 import { renderInputCard } from "./ui/input-card.js";
 import { initialiseDetailedResultToggles, renderDetailedResults, renderSummaryResults } from "./ui/output-cards.js";
+import { renderProposalSelect } from "./ui/proposal-select.js";
 
 // The employee contribution is a statutory application setting, not a user-editable assumption.
 const SOCIAL_SECURITY_RATE = 0.11;
@@ -176,10 +177,7 @@ function render() {
 }
 
 function renderSelect() {
-  proposalSelect.innerHTML = state.proposals
-    .map((proposal) => `<option value="${proposal.id}">${escapeHtml(proposal.name)}</option>`)
-    .join("");
-  proposalSelect.value = state.selectedProposalId;
+  renderProposalSelect(proposalSelect, state.proposals, state.selectedProposalId);
 }
 
 function renderForm() {
@@ -197,16 +195,6 @@ function renderResults() {
   }));
   renderSummaryResults(summaryResults, results);
   renderDetailedResults(detailedResults, results);
-}
-
-// Escapes proposal names before rendering select options with innerHTML.
-function escapeHtml(value) {
-  return String(value)
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#039;");
 }
 
 render();

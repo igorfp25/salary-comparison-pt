@@ -13,6 +13,8 @@ Este projeto foi desenhado para poder ser publicado como repositório público e
 - Não envia dados por `fetch`, `XMLHttpRequest` ou `sendBeacon`.
 - Não inclui ferramentas de analytics.
 
+Estas garantias são também impostas pelo navegador: o `index.html` declara uma Content Security Policy com `connect-src 'none'`, que bloqueia qualquer pedido de rede feito pela página, e só permite scripts, estilos e imagens da própria origem.
+
 ## Onde os dados ficam
 
 Os valores introduzidos no formulário ficam apenas em memória, no estado JavaScript da página aberta no navegador. Ao recarregar ou fechar o separador, esses valores desaparecem.
@@ -46,4 +48,5 @@ Antes de fazer deploy, verificar que o código continua sem:
 - chamadas `fetch`;
 - chamadas `XMLHttpRequest`;
 - chamadas `navigator.sendBeacon`;
-- scripts externos de analytics.
+- scripts externos de analytics;
+- alterações à Content Security Policy do `index.html` que permitam ligações de rede ou origens externas.

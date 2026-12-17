@@ -3,3 +3,7 @@ outputs/
 .DS_Store
 Thumbs.db
 
+# AI-related files
+AGENTS.md
+CLAUDE.md
+.claude/
