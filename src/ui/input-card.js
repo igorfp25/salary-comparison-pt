@@ -1,5 +1,6 @@
 import { LINE_KINDS } from "../calculator.js";
-import { DEDUCTION_ITEM_LIMITS, INCOME_ITEM_LIMITS, PROPOSAL_LIMITS } from "../domain/constraints.js";
+import { irsPt } from "../data/irs-pt-brackets.js";
+import { DEDUCTION_ITEM_LIMITS, getProposalLimits, INCOME_ITEM_LIMITS } from "../domain/constraints.js";
 import { INCOME_TYPES, MEAL_ALLOWANCE_PAYMENT_METHODS } from "../domain/proposal.js";
 import { getMealTaxFreeDailyLimit } from "../data/meal-allowance-pt.js";
 import { socialSecurityPt } from "../data/social-security-pt.js";
@@ -8,12 +9,18 @@ import { pt } from "../i18n/pt.js";
 import { formatMoney, formatPercent } from "./format.js";
 import { fractionToPercent, PERCENT_SCALE } from "./form-values.js";
 import { escapeHtml } from "./html.js";
+import { irsTableLabel } from "./irs-table-display.js";
 import { renderSegmentedControl } from "./segmented-control.js";
 
+// The editor shows one proposal at a time, so this identifier is unique on the page.
+const IRS_TABLE_SELECT_ID = "irs-table-id";
+
+const INFO_ICON = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"></circle><path d="M12 11v5"></path><path d="M12 8h.01"></path></svg>';
+
 // Creates numeric inputs whose browser hints mirror the domain limits enforced on input and import.
-const numberInput = (name, value, limits, unit = "") => {
+const numberInput = (name, value, limits, unit = "", disabled = false) => {
   const limit = limits[name];
-  return withUnit(`<input name="${name}" type="number" min="${limit.min}" max="${limit.max}" step="${limit.integer ? 1 : 0.01}" value="${value}">`, unit);
+  return withUnit(`<input name="${name}" type="number" min="${limit.min}" max="${limit.max}" step="${limit.integer ? 1 : 0.01}" value="${value}"${disabled ? " disabled" : ""}>`, unit);
 };
 
 // Shows a fraction stored in the model (0.2) as the percentage users type (20). The scale
@@ -23,7 +30,7 @@ const percentInput = (name, fraction, limits, disabled) => {
   return withUnit(`<input name="${name}" type="number" data-scale="${PERCENT_SCALE}" min="${fractionToPercent(limit.min)}" max="${fractionToPercent(limit.max)}" step="0.01" value="${fractionToPercent(fraction)}"${disabled ? " disabled" : ""}>`, pt.units.percent);
 };
 
-const field = (label, input) => `<label>${label}${input}</label>`;
+const field = (label, input, className = "") => `<label${className ? ` class="${className}"` : ""}>${label}${input}</label>`;
 
 const readOnlyField = (label, value) => field(label, `<output class="read-only-value">${value}</output>`);
 
@@ -38,14 +45,16 @@ const readOnlyField = (label, value) => field(label, `<output class="read-only-v
 export function renderInputCard(form, proposal, result) {
   // Re-rendering from state keeps the dynamic rows and their values in sync after every change.
   const itemTotals = annualItemTotals(result);
+  const limits = getProposalLimits(proposal);
+  // The tax regime comes right after the name: the household situation applies to every amount below.
   form.innerHTML = `
     ${editorRow("proposal", pt.editorGroups.proposal, fieldGrid(field(pt.proposal.name, `<input name="name" type="text" autocomplete="off" value="${escapeHtml(proposal.name)}">`)))}
+    ${editorRow("tax-regime", pt.editorGroups.taxRegime, fieldGrid(taxRegimeFields(proposal, limits)), pt.editorGroups.taxRegimeDescription)}
     ${editorRow("base-salary", pt.editorGroups.baseSalary, fieldGrid(`
-      ${field(pt.proposal.baseSalary, numberInput("baseSalary", proposal.baseSalary, PROPOSAL_LIMITS, pt.units.euro))}
-      ${field(pt.proposal.salaryMonths, numberInput("salaryMonths", proposal.salaryMonths, PROPOSAL_LIMITS))}
+      ${field(pt.proposal.baseSalary, numberInput("baseSalary", proposal.baseSalary, limits, pt.units.euro))}
+      ${field(pt.proposal.salaryMonths, numberInput("salaryMonths", proposal.salaryMonths, limits))}
     `))}
-    ${editorRow("meal-allowance", pt.editorGroups.mealAllowance, fieldGrid(mealAllowanceFields(proposal)))}
-    ${editorRow("tax-regime", pt.editorGroups.taxRegime, fieldGrid(taxRegimeFields(proposal)), pt.editorGroups.taxRegimeDescription)}
+    ${editorRow("meal-allowance", pt.editorGroups.mealAllowance, fieldGrid(mealAllowanceFields(proposal, limits)))}
     ${editorRow("income", pt.sections.income, `
       <div id="income-items" class="item-list">
         ${proposal.incomeItems.map((item) => renderIncomeItem(item, itemTotals)).join("") || emptyState(pt.sections.incomeEmpty)}
@@ -75,11 +84,11 @@ export function updateItemTotals(form, result) {
   });
 }
 
-function mealAllowanceFields(proposal) {
+function mealAllowanceFields(proposal, limits) {
   const taxFreeDailyLimit = getMealTaxFreeDailyLimit(proposal.mealAllowancePaymentMethod);
   return `
-    ${field(pt.proposal.mealAllowanceDaily, numberInput("mealAllowanceDaily", proposal.mealAllowanceDaily, PROPOSAL_LIMITS, pt.units.euro))}
-    ${field(pt.proposal.mealAllowanceMonths, numberInput("mealAllowanceMonths", proposal.mealAllowanceMonths, PROPOSAL_LIMITS))}
+    ${field(pt.proposal.mealAllowanceDaily, numberInput("mealAllowanceDaily", proposal.mealAllowanceDaily, limits, pt.units.euro))}
+    ${field(pt.proposal.mealAllowanceMonths, numberInput("mealAllowanceMonths", proposal.mealAllowanceMonths, limits))}
     <div class="field-row">
       ${renderSegmentedControl({
         name: "mealAllowancePaymentMethod",
@@ -92,14 +101,36 @@ function mealAllowanceFields(proposal) {
   `;
 }
 
-// The RNH cap is set per proposal; the Social Security rate is statutory and the same for all
-// proposals, so it is stated here for context but cannot be edited.
-function taxRegimeFields(proposal) {
+// The withholding table, its dependants and the RNH cap are set per proposal; the Social Security
+// rate is statutory and the same for all proposals, so it is stated here for context but cannot be
+// edited. Tables defined without dependants keep the dependants field disabled at zero.
+function taxRegimeFields(proposal, limits) {
   const socialSecurityRate = `<strong>${formatPercent(socialSecurityPt.employeeRate)}</strong>`;
+  const acceptsDependents = limits.irsDependents.max > 0;
   return `
+    <div class="field-row">
+      ${irsTableField(proposal.irsTableId)}
+      ${field(pt.proposal.irsDependents, numberInput("irsDependents", proposal.irsDependents, limits, "", !acceptsDependents), "irs-dependents-field")}
+    </div>
     <label class="toggle-row toggle-field"><input name="rnhEnabled" type="checkbox"${proposal.rnhEnabled ? " checked" : ""}>${pt.proposal.rnhEnabled}</label>
-    ${field(pt.proposal.rnhLimit, percentInput("rnhLimit", proposal.rnhLimit, PROPOSAL_LIMITS, !proposal.rnhEnabled))}
+    ${field(pt.proposal.rnhLimit, percentInput("rnhLimit", proposal.rnhLimit, limits, !proposal.rnhEnabled))}
     <p class="field-note">${formatMessage(pt.proposal.socialSecurityRate, { rate: socialSecurityRate })}</p>
+  `;
+}
+
+// Offers every table in src/data/irs-pt-brackets.js, with a button beside the list that opens the
+// selected table's brackets. The label is linked by id, because wrapping the button in it would
+// add the button's name to the list's accessible name.
+function irsTableField(selectedTableId) {
+  const options = irsPt.tables.map((table) => [table.id, irsTableLabel(table)]);
+  return `
+    <div class="labelled-control irs-table-field">
+      <label for="${IRS_TABLE_SELECT_ID}">${pt.proposal.irsTable}</label>
+      <div class="control-with-action">
+        ${select("irsTableId", selectedTableId, options, IRS_TABLE_SELECT_ID)}
+        <button type="button" class="secondary icon-button" data-action="show-irs-table" aria-haspopup="dialog" aria-label="${pt.proposal.irsTableDetails}" title="${pt.proposal.irsTableDetails}">${INFO_ICON}</button>
+      </div>
+    </div>
   `;
 }
 
@@ -187,9 +218,13 @@ function withUnit(input, unit) {
   return `<span class="input-with-unit">${input}<span class="input-unit" aria-hidden="true">${unit}</span></span>`;
 }
 
-// Builds a select control while retaining the item's currently selected value.
-function select(name, currentValue, options) {
-  return `<select name="${name}">${options.map(([value, label]) => `<option value="${value}"${value === currentValue ? " selected" : ""}>${label}</option>`).join("")}</select>`;
+// Builds a select control while retaining the currently selected value. Values and labels are
+// escaped because some options, such as the withholding tables, come from data files.
+function select(name, currentValue, options, id = "") {
+  const optionMarkup = options
+    .map(([value, label]) => `<option value="${escapeHtml(value)}"${value === currentValue ? " selected" : ""}>${escapeHtml(label)}</option>`)
+    .join("");
+  return `<select${id ? ` id="${id}"` : ""} name="${name}">${optionMarkup}</select>`;
 }
 
 // One labelled group of settings: its title and description on the left, its fields on the right.

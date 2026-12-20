@@ -1,0 +1,69 @@
+{
+  "format": "salary-comparison-pt",
+  "version": 2,
+  "exportedAt": "2026-12-20T15:45:47.005Z",
+  "simulation": {
+    "proposals": [
+      {
+        "id": "b0805c2c-e673-4a25-b256-6bc2821e5163",
+        "name": "Com RNH",
+        "baseSalary": 4500,
+        "salaryMonths": 14,
+        "mealAllowanceDaily": 9,
+        "mealAllowanceMonths": 11,
+        "mealAllowancePaymentMethod": "cash",
+        "rnhEnabled": true,
+        "rnhLimit": 0.2,
+        "incomeItems": [
+          {
+            "id": "963a6d30-c413-4358-8805-88ef007a5c06",
+            "type": "annualBonus",
+            "label": "",
+            "amount": 10,
+            "familyMembers": 1,
+            "calculationMode": "baseSalaryPercentage",
+            "payments": 1,
+            "subjectToIrs": true,
+            "subjectToSs": true
+          },
+          {
+            "id": "3cdbabd1-a28e-4575-926d-4ce4d6450e9a",
+            "type": "carAllowance",
+            "label": "Viatura",
+            "amount": 250,
+            "familyMembers": 1,
+            "calculationMode": "fixed",
+            "payments": 12,
+            "subjectToIrs": true,
+            "subjectToSs": false
+          }
+        ],
+        "deductionItems": [
+          {
+            "id": "96e5cd27-b52b-42f0-a07e-2355614e4e68",
+            "label": "Seguro",
+            "calculationMode": "healthInsuranceFamily",
+            "amount": 20,
+            "payments": 12,
+            "dependentAmount": 10,
+            "dependents": 2
+          }
+        ]
+      },
+      {
+        "id": "0d523c71-5aab-4f45-bf77-6df5f72b810b",
+        "name": "Sem RNH",
+        "baseSalary": 2000,
+        "salaryMonths": 14,
+        "mealAllowanceDaily": 8,
+        "mealAllowanceMonths": 11,
+        "mealAllowancePaymentMethod": "card",
+        "rnhEnabled": false,
+        "rnhLimit": 0.2,
+        "incomeItems": [],
+        "deductionItems": []
+      }
+    ],
+    "selectedProposalId": "0d523c71-5aab-4f45-bf77-6df5f72b810b"
+  }
+}

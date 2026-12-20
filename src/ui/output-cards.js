@@ -1,8 +1,10 @@
 import { LINE_KINDS, roundCurrency } from "../calculator.js";
+import { findIrsTable } from "../data/irs-pt-brackets.js";
 import { formatMessage } from "../i18n/format-message.js";
 import { pt } from "../i18n/pt.js";
 import { formatMoney, formatPercent } from "./format.js";
 import { escapeHtml } from "./html.js";
+import { dependentsText, irsTableLabel } from "./irs-table-display.js";
 import { proposalMarker, proposalTitle } from "./proposal-display.js";
 import { renderSegmentedControl } from "./segmented-control.js";
 
@@ -148,6 +150,7 @@ function standingOf(result, results, best) {
 // The standing is null when there is only one proposal, so nothing is compared.
 function renderSummaryCard(result, index, standing, copy) {
   const badges = [
+    irsTableBadge(result, copy),
     result.rnhEnabled ? rnhBadge(result.rnhLimit, copy) : "",
     standing ? standingBadge(standing, copy) : "",
   ].join("");
@@ -181,6 +184,20 @@ function standingBadge({ isBest, rank }, copy) {
 function gapText({ isBest, gap }, copy) {
   if (isBest) return "";
   return gap > 0 ? formatMessage(copy.deltaToBest, { amount: formatMoney(gap) }) : copy.tieWithBest;
+}
+
+// Names, as briefly as possible, the withholding table and dependants behind the card's IRS rate,
+// since proposals may use different ones; the title holds the table's full description.
+function irsTableBadge({ irsTableId, irsDependents }, copy) {
+  const table = findIrsTable(irsTableId);
+  if (!table) return "";
+
+  const hasDependents = irsDependents > 0;
+  const text = formatMessage(hasDependents ? copy.irsTableBadgeWithDependents : copy.irsTableBadge, { id: table.id, count: irsDependents });
+  const title = hasDependents
+    ? formatMessage(copy.irsTableBadgeTitleWithDependents, { table: irsTableLabel(table), dependents: dependentsText(irsDependents) })
+    : irsTableLabel(table);
+  return `<span class="result-badge is-irs-table" title="${escapeHtml(title)}">${escapeHtml(text)}</span>`;
 }
 
 function rnhBadge(limit, copy) {

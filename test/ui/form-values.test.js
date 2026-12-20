@@ -56,3 +56,20 @@ test("percentage fields are stored as clamped fractions and shown as percentages
 test("number fields without a percentage scale are shown as stored", () => {
   assert.equal(controlDisplayValue(control({ name: "baseSalary" }), 1500.5), 1500.5);
 });
+
+test("the number of dependants is clamped to what the proposal's withholding table accepts", () => {
+  const dependents = (value, irsTableId) => readControlValue(control({ name: "irsDependents", value }), { irsTableId });
+
+  assert.equal(dependents("0", "II"), 1);
+  assert.equal(dependents("3", "IV"), 0);
+  assert.equal(dependents("25", "I"), 20);
+  assert.equal(dependents("2.4", "III"), 2);
+  assert.equal(dependents("", "V"), 1);
+});
+
+test("without the proposal, the number of dependants uses the shared limit", () => {
+  const { irsDependents } = PROPOSAL_LIMITS;
+
+  assert.equal(readControlValue(control({ name: "irsDependents", value: "0" })), irsDependents.min);
+  assert.equal(readControlValue(control({ name: "irsDependents", value: "99" })), irsDependents.max);
+});

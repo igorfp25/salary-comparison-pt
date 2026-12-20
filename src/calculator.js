@@ -1,7 +1,8 @@
-import { irsPt } from "./data/irs-pt-brackets.js";
+import { getIrsTable, irsPt } from "./data/irs-pt-brackets.js";
 import { getMealTaxFreeDailyLimit } from "./data/meal-allowance-pt.js";
 import { rnhPt } from "./data/rnh-pt.js";
 import { socialSecurityPt } from "./data/social-security-pt.js";
+import { clampToLimit, getIrsDependentsLimit } from "./domain/constraints.js";
 
 // The withholding tables are designed around the standard 14 annual salary payments. The rate is
 // always looked up with annual taxable income spread over 14 payments, so offers with the same
@@ -40,22 +41,23 @@ export function roundCurrency(value) {
  * Inputs are defensively coerced to finite, non-negative numbers, so partially edited or
  * malformed proposals still produce finite results instead of NaN or untaxed income.
  *
- * @param {object} input - The proposal to calculate, including its own RNH cap settings.
- * @param {object} [config] - Overrides for the IRS table, Social Security rate and working-day
- *   assumption.
- * @returns {object} Annual totals, the applied IRS rate, the RNH settings that produced it and the
- *   individual calculation lines. Each line has a `kind` (see LINE_KINDS), the user's `label`
- *   (possibly empty) and, for additional income, the income `type`. Income and deduction lines
- *   also carry the `itemId` of the item they come from.
+ * @param {object} input - The proposal to calculate, including its own IRS withholding table,
+ *   number of dependants and RNH cap settings.
+ * @param {object} [config] - Overrides for the Social Security rate and working-day assumption,
+ *   and an `irsTable` that replaces the proposal's own withholding table.
+ * @returns {object} Annual totals, the applied IRS rate, the withholding table, dependants and RNH
+ *   settings that produced it and the individual calculation lines. Each line has a `kind` (see
+ *   LINE_KINDS), the user's `label` (possibly empty) and, for additional income, the income `type`.
+ *   Income and deduction lines also carry the `itemId` of the item they come from.
  */
 export function calculateProposal(input, config = {}) {
   // Defaults provide a stable calculation baseline while allowing callers to override assumptions.
   const settings = {
-    irsTable: irsPt,
     socialSecurityRate: socialSecurityPt.employeeRate,
     workingDaysPerMonth: 22,
     ...config,
   };
+  const irsProfile = irsProfileSettings(input, settings.irsTable);
   const rnh = rnhSettings(input);
   const salaryMonths = number(input.salaryMonths, 14);
   const baseSalary = number(input.baseSalary);
@@ -70,7 +72,12 @@ export function calculateProposal(input, config = {}) {
     + meal.annualTaxable
     + incomeItems.reduce((total, item, index) => total + (item.subjectToIrs ? incomeAmounts[index] : 0), 0);
   const monthlyTaxableIncome = annualTaxableForIrs / IRS_REFERENCE_PAYMENTS_PER_YEAR;
-  const irsRate = resolveIrsRate(monthlyTaxableIncome, { irsTable: settings.irsTable, ...rnh });
+  const irsRate = resolveIrsRate(monthlyTaxableIncome, {
+    irsTable: irsProfile.table,
+    dependents: irsProfile.dependents,
+    largeFamilyRule: irsPt.largeFamilyRule,
+    ...rnh,
+  });
   const ssRate = settings.socialSecurityRate;
 
   const salaryLine = incomeLine({ kind: LINE_KINDS.baseSalary }, annualBaseSalary, true, true, irsRate, ssRate);
@@ -97,6 +104,8 @@ export function calculateProposal(input, config = {}) {
   return {
     id: input.id,
     name: input.name,
+    irsTableId: irsProfile.table.id,
+    irsDependents: irsProfile.dependents,
     rnhEnabled: rnh.rnhEnabled,
     rnhLimit: rnh.rnhLimit,
     monthlyTaxableIncome: roundCurrency(monthlyTaxableIncome),
@@ -112,10 +121,15 @@ export function calculateProposal(input, config = {}) {
 }
 
 /**
- * Resolves the IRS withholding rate for a monthly taxable amount, applying the RNH cap when enabled.
+ * Resolves the IRS withholding rate for a monthly taxable amount with the official formula:
+ * remuneration x marginal rate - abatement - additional abatement per dependant x dependants.
+ * The RNH cap applies last, when enabled, and the rate is never negative.
  *
  * @param {number} monthlyTaxableIncome - Monthly amount subject to IRS.
- * @param {{ irsTable: object, rnhEnabled: boolean, rnhLimit?: number }} settings - Table and cap settings.
+ * @param {{ irsTable: object, dependents?: number,
+ *   largeFamilyRule?: { minDependents: number, marginalRateReduction: number },
+ *   rnhEnabled: boolean, rnhLimit?: number }} settings - Table, dependants and cap settings; without
+ *   dependants or a large-family rule, neither changes the rate.
  * @returns {number} The rate as a fraction, rounded to four decimal places.
  */
 export function resolveIrsRate(monthlyTaxableIncome, settings) {
@@ -125,13 +139,41 @@ export function resolveIrsRate(monthlyTaxableIncome, settings) {
   const bracket = settings.irsTable.brackets.find((item) => monthlyTaxableIncome <= item.upperLimit);
   if (!bracket) return 0;
 
-  // The withholding-table abatement is encoded as factors to preserve its official formula.
-  const abatement = bracket.abatements.a * bracket.abatements.b * (bracket.abatements.c - bracket.abatements.d * monthlyTaxableIncome);
-  const calculatedRate = roundToFour((bracket.marginalRate * monthlyTaxableIncome - abatement) / monthlyTaxableIncome);
+  const dependents = settings.dependents ?? 0;
+  const withheld = marginalRateFor(bracket, dependents, settings.largeFamilyRule) * monthlyTaxableIncome
+    - bracketAbatement(bracket, monthlyTaxableIncome)
+    - (bracket.dependentAbatement ?? 0) * dependents;
+  const calculatedRate = roundToFour(withheld / monthlyTaxableIncome);
 
   return settings.rnhEnabled && calculatedRate > settings.rnhLimit
     ? settings.rnhLimit
     : Math.max(calculatedRate, 0);
+}
+
+// The withholding-table abatement is encoded as factors to preserve its official formula.
+function bracketAbatement({ abatements }, monthlyTaxableIncome) {
+  return abatements.a * abatements.b * (abatements.c - abatements.d * monthlyTaxableIncome);
+}
+
+// Households with enough dependants have a lower marginal rate. Only the marginal rate changes: the
+// abatements stay as published, including the rate inside the formulas of the lower brackets,
+// which is why that rate is stored separately in the abatement factors.
+function marginalRateFor(bracket, dependents, largeFamilyRule) {
+  return largeFamilyRule && dependents >= largeFamilyRule.minDependents
+    ? bracket.marginalRate - largeFamilyRule.marginalRateReduction
+    : bracket.marginalRate;
+}
+
+// The withholding table and the number of dependants belong to each proposal, so different
+// household situations can be compared. A configured table replaces the proposal's own, so
+// calculation rules can be tested in isolation. The count is kept within what the table accepts,
+// so a table defined without dependants is never given an abatement or rate cut for them.
+function irsProfileSettings(input, configuredTable) {
+  const table = configuredTable ?? getIrsTable(input.irsTableId);
+  return {
+    table,
+    dependents: clampToLimit(input.irsDependents, getIrsDependentsLimit(table)),
+  };
 }
 
 // The RNH cap is a property of each proposal, so offers with and without the regime can be

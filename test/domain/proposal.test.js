@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { cloneProposal, createDeductionItem, createIncomeItem, createProposal } from "../../src/domain/proposal.js";
+import {
+  cloneProposal,
+  createDeductionItem,
+  createIncomeItem,
+  createProposal,
+  irsProfileForTable,
+} from "../../src/domain/proposal.js";
 
 test("proposal factories create independent proposals and item defaults", () => {
   const proposal = createProposal("Offer A");
@@ -49,4 +55,36 @@ test("cloning a proposal keeps its own RNH settings", () => {
 
   assert.equal(clone.rnhEnabled, true);
   assert.equal(clone.rnhLimit, 0.15);
+});
+
+test("new proposals use the default withholding table, Tabela I, without dependants", () => {
+  const proposal = createProposal("Offer");
+
+  assert.equal(proposal.irsTableId, "I");
+  assert.equal(proposal.irsDependents, 0);
+});
+
+test("cloning a proposal keeps its withholding table and dependants", () => {
+  const proposal = { ...createProposal("Original"), irsTableId: "III", irsDependents: 2 };
+  const clone = cloneProposal(proposal, "Copy");
+
+  assert.equal(clone.irsTableId, "III");
+  assert.equal(clone.irsDependents, 2);
+});
+
+test("switching withholding tables keeps the dependants when the new table accepts them", () => {
+  assert.deepEqual(irsProfileForTable("III", 2), { irsTableId: "III", irsDependents: 2 });
+  assert.deepEqual(irsProfileForTable("VII", 0), { irsTableId: "VII", irsDependents: 0 });
+});
+
+test("switching withholding tables adjusts the dependants to what the new table accepts", () => {
+  // Tables "com um ou mais dependentes" need at least one; the table "sem dependentes" has none.
+  assert.deepEqual(irsProfileForTable("II", 0), { irsTableId: "II", irsDependents: 1 });
+  assert.deepEqual(irsProfileForTable("VI", 0), { irsTableId: "VI", irsDependents: 1 });
+  assert.deepEqual(irsProfileForTable("IV", 2), { irsTableId: "IV", irsDependents: 0 });
+  assert.deepEqual(irsProfileForTable("I", 25), { irsTableId: "I", irsDependents: 20 });
+});
+
+test("an unknown withholding table resolves to the default table", () => {
+  assert.deepEqual(irsProfileForTable("XIV", 1), { irsTableId: "I", irsDependents: 1 });
 });

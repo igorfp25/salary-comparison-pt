@@ -1,8 +1,9 @@
+import { findIrsTable } from "../data/irs-pt-brackets.js";
 import {
   DEDUCTION_ITEM_LIMITS,
+  getProposalLimits,
   INCOME_ITEM_LIMITS,
   isWithinLimit,
-  PROPOSAL_LIMITS,
 } from "../domain/constraints.js";
 import { INCOME_TYPES, MEAL_ALLOWANCE_PAYMENT_METHODS } from "../domain/proposal.js";
 import {
@@ -38,6 +39,11 @@ const DEDUCTION_CALCULATION_MODES = new Set([
 // Version 1 files stored one RNH setting for the whole simulation, plus the Social Security rate.
 const SHARED_RNH_FILE_VERSION = 1;
 const LEGACY_SOCIAL_SECURITY_RATE_LIMIT = Object.freeze({ min: 0, max: 1 });
+// Version 2 files had no withholding table of their own: the app always calculated them with
+// Tabela III ("Casado, único titular") and no dependants, so they keep that profile and open with
+// the results they were saved with.
+const FIXED_IRS_TABLE_FILE_VERSION = 2;
+const FIXED_IRS_PROFILE = Object.freeze({ irsTableId: "III", irsDependents: 0 });
 
 // Carries translation keys instead of UI text so file validation stays locale-independent.
 export class SimulationFileError extends Error {
@@ -63,7 +69,9 @@ export function inspectSimulationFile(fileText) {
 
 /**
  * Decrypts when necessary, then validates and returns only fields used by the current application.
- * Version 1 files are upgraded first: their shared RNH setting is applied to every proposal.
+ * Older files are upgraded first: version 1 files apply their shared RNH setting to every proposal,
+ * and version 1 and 2 files get the withholding table those versions always used (Tabela III,
+ * without dependants).
  *
  * @param {string} fileText - Raw file contents.
  * @param {string | null} [password] - Password for encrypted files.
@@ -119,7 +127,9 @@ function validateSimulationExport(simulationExport) {
   if (simulationExport.format !== SIMULATION_FILE_FORMAT || !isRecord(simulationExport.simulation)) {
     throw new SimulationFileError("unsupportedFile");
   }
-  const currentExport = upgradeSharedRnhExport(simulationExport);
+  // Each upgrade turns one version into the next, so files of every supported version reach the
+  // current one; other versions pass through unchanged and are rejected below.
+  const currentExport = upgradeFixedIrsTableExport(upgradeSharedRnhExport(simulationExport));
   if (currentExport.version !== SIMULATION_FILE_VERSION) {
     throw new SimulationFileError("unsupportedFile");
   }
@@ -139,9 +149,9 @@ function validateSimulationExport(simulationExport) {
   return { proposals, selectedProposalId };
 }
 
-// Upgrades a version 1 export, whose single RNH setting applied to every proposal, by copying that
-// setting into each proposal. The result is then validated exactly like a current export, so the
-// copied values must pass the same checks. Other versions are returned unchanged.
+// Upgrades a version 1 export to version 2: its single RNH setting applied to every proposal, so
+// that setting is copied into each proposal. The result is then validated exactly like a current
+// export, so the copied values must pass the same checks. Other versions are returned unchanged.
 function upgradeSharedRnhExport(simulationExport) {
   if (simulationExport.version !== SHARED_RNH_FILE_VERSION) return simulationExport;
 
@@ -154,13 +164,37 @@ function upgradeSharedRnhExport(simulationExport) {
 
   return {
     ...simulationExport,
-    version: SIMULATION_FILE_VERSION,
+    version: FIXED_IRS_TABLE_FILE_VERSION,
     simulation: {
-      // Entries that are not objects are kept as they are, for the proposal validator to reject.
-      proposals: proposals.map((proposal) => (isRecord(proposal) ? { ...proposal, rnhEnabled, rnhLimit } : proposal)),
+      proposals: mapProposalRecords(proposals, (proposal) => ({ ...proposal, rnhEnabled, rnhLimit })),
       selectedProposalId,
     },
   };
+}
+
+// Upgrades a version 2 export to version 3 by giving every proposal the withholding table and
+// dependants that version 2 always calculated with. Other versions are returned unchanged.
+function upgradeFixedIrsTableExport(simulationExport) {
+  if (simulationExport.version !== FIXED_IRS_TABLE_FILE_VERSION) return simulationExport;
+
+  const { proposals } = simulationExport.simulation;
+  return {
+    ...simulationExport,
+    version: SIMULATION_FILE_VERSION,
+    simulation: {
+      ...simulationExport.simulation,
+      // A proposals value that is not an array is kept as it is, for the validator to reject.
+      proposals: Array.isArray(proposals)
+        ? mapProposalRecords(proposals, (proposal) => ({ ...proposal, ...FIXED_IRS_PROFILE }))
+        : proposals,
+    },
+  };
+}
+
+// Applies an upgrade to every proposal object; entries that are not objects are kept as they are,
+// for the proposal validator to reject.
+function mapProposalRecords(proposals, upgrade) {
+  return proposals.map((proposal) => (isRecord(proposal) ? upgrade(proposal) : proposal));
 }
 
 function validateProposal(proposal) {
@@ -177,12 +211,15 @@ function validateProposal(proposal) {
   const deductionItems = validateArray(proposal.deductionItems, validateDeductionItem);
   validateUniqueIds(incomeItems);
   validateUniqueIds(deductionItems);
+  // The withholding table decides how many dependants the proposal may have, so it is checked first.
+  const irsTableId = validateIrsTableId(proposal.irsTableId);
 
   return {
     id: validateIdentifier(proposal.id),
     name: validateText(proposal.name),
-    ...validateNumericFields(proposal, PROPOSAL_LIMITS),
+    ...validateNumericFields(proposal, getProposalLimits({ irsTableId })),
     mealAllowancePaymentMethod: validateMealAllowancePaymentMethod(proposal.mealAllowancePaymentMethod),
+    irsTableId,
     rnhEnabled: validateBoolean(proposal.rnhEnabled),
     incomeItems,
     deductionItems,
@@ -228,6 +265,13 @@ function validateMealAllowancePaymentMethod(value) {
   // Older exports do not have a payment-method field and default to the first supported method.
   if (value === undefined) return MEAL_ALLOWANCE_PAYMENT_METHODS[0];
   if (!MEAL_ALLOWANCE_PAYMENT_METHODS.includes(value)) throw new SimulationFileError("invalidData");
+  return value;
+}
+
+// Only tables in the app's data are accepted, so a file can never select a table the app cannot
+// calculate or show.
+function validateIrsTableId(value) {
+  if (findIrsTable(value) === undefined) throw new SimulationFileError("invalidData");
   return value;
 }
 
