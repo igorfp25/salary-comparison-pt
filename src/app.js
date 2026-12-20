@@ -1,44 +1,51 @@
 import { calculateProposal } from "./calculator.js";
-import { clampToLimit, getFieldLimit, SETTINGS_LIMITS } from "./domain/constraints.js";
 import { cloneProposal, createDeductionItem, createIncomeItem, createProposal } from "./domain/proposal.js";
 import { initialiseSimulationExport } from "./features/export-simulation.js";
 import { initialiseSimulationImport } from "./features/import-simulation.js";
-import { socialSecurityPt } from "./data/social-security-pt.js";
 import { formatMessage } from "./i18n/format-message.js";
 import { pt } from "./i18n/pt.js";
 import { initialiseCollapsiblePanel } from "./ui/collapsible-panel.js";
-import { formatPercent } from "./ui/format.js";
-import { renderInputCard } from "./ui/input-card.js";
-import { initialiseDetailedResultToggles, renderDetailedResults, renderSummaryResults } from "./ui/output-cards.js";
-import { renderProposalSelect } from "./ui/proposal-select.js";
+import { renderPreservingFocus } from "./ui/focus.js";
+import { controlDisplayValue, readControlValue } from "./ui/form-values.js";
+import { renderInputCard, updateItemTotals } from "./ui/input-card.js";
+import {
+  createDetailPreferences,
+  initialiseDetailedResultControls,
+  renderDetailedResults,
+  renderSummaryResults,
+} from "./ui/output-cards.js";
+import { renderProposalTabs } from "./ui/proposal-tabs.js";
 
 // Initialise the two comparison examples shown when the application first loads.
 const currentProposal = { ...createProposal(pt.examples.current), baseSalary: 1500 };
 const newProposal = { ...createProposal(pt.examples.newOffer), baseSalary: 2000 };
 
 // The complete application state remains in memory and is never persisted automatically.
-// The employee Social Security rate is statutory, so it is read from src/data rather than stored here.
+// Each proposal carries its own RNH setting; the statutory Social Security rate is read from
+// src/data by the calculator rather than stored here.
 const state = {
-  // RNH is closed to new entrants, so most users should not have the cap applied by default.
-  rnhEnabled: false,
-  rnhLimit: 0.2,
   proposals: [currentProposal, newProposal],
   selectedProposalId: currentProposal.id,
 };
 
-// Presentation-only state: proposals whose detail lines the user has collapsed. Kept outside the
-// simulation state so it is never exported, and so it survives the frequent result re-renders.
-const collapsedDetailProposalIds = new Set();
+// Presentation-only state of the detail tables (selected view, collapsed proposals). Kept outside
+// the simulation state so it is never exported, and so it survives the frequent result re-renders.
+const detailPreferences = createDetailPreferences();
+
+// After removing an item, the focus moves to the button that adds one, so it is not lost.
+const FOCUS_AFTER_REMOVAL = Object.freeze({
+  "remove-income": "add-income",
+  "remove-deduction": "add-deduction",
+});
 
 const form = document.querySelector("#proposal-form");
-const proposalSelect = document.querySelector("#proposal-select");
+const proposalTabs = document.querySelector("#proposal-tabs");
 const summaryResults = document.querySelector("#summary-results");
 const detailedResults = document.querySelector("#detailed-results");
-const rnhToggle = document.querySelector("#rnh-enabled");
-const rnhLimit = document.querySelector("#rnh-limit");
-const ssRate = document.querySelector("#ss-rate");
+const duplicateProposalButton = document.querySelector("#duplicate-proposal");
+const removeProposalButton = document.querySelector("#remove-proposal");
 
-initialiseDetailedResultToggles(detailedResults, collapsedDetailProposalIds);
+initialiseDetailedResultControls(detailedResults, detailPreferences);
 
 initialiseCollapsiblePanel({
   panel: document.querySelector("#configuration-panel"),
@@ -50,7 +57,7 @@ initialiseCollapsiblePanel({
 
 // The export feature receives its copy and current state as dependencies.
 const saveSimulationButton = document.querySelector("#open-export");
-saveSimulationButton.textContent = pt.exportSimulation.button;
+saveSimulationButton.querySelector(".button-label").textContent = pt.exportSimulation.button;
 initialiseSimulationExport({
   state,
   openButton: saveSimulationButton,
@@ -58,7 +65,7 @@ initialiseSimulationExport({
   copy: pt.exportSimulation,
 });
 
-document.querySelector("#add-proposal").addEventListener("click", () => {
+duplicateProposalButton.addEventListener("click", () => {
   // Cloning preserves the current proposal's inputs while assigning independent identifiers.
   const proposal = cloneProposal(
     selectedProposal(),
@@ -69,51 +76,53 @@ document.querySelector("#add-proposal").addEventListener("click", () => {
   render();
 });
 
-document.querySelector("#remove-proposal").addEventListener("click", () => {
+removeProposalButton.addEventListener("click", () => {
   if (state.proposals.length === 1) return;
+  const hadFocus = document.activeElement === removeProposalButton;
   state.proposals = state.proposals.filter((proposal) => proposal.id !== state.selectedProposalId);
   state.selectedProposalId = state.proposals[0].id;
   render();
+
+  // Removing the second-to-last proposal disables this button, which drops the focus to the page;
+  // the neighbouring button keeps keyboard users in the toolbar.
+  if (hadFocus && removeProposalButton.disabled) duplicateProposalButton.focus();
 });
 
-proposalSelect.addEventListener("change", (event) => {
+proposalTabs.addEventListener("change", (event) => {
+  if (event.target.name !== "selected-proposal") return;
   state.selectedProposalId = event.target.value;
-  renderForm();
+  render();
 });
 
+// Typing updates every result immediately but leaves the editor's fields alone, so the caret and
+// the focus stay where the user is typing.
 form.addEventListener("input", (event) => {
   const target = event.target;
-  if (!target.name) return;
+  if (!isTypedField(target)) return;
   updateProposalField(target);
   renderResults();
-  renderSelect();
 });
 
 form.addEventListener("change", (event) => {
   const target = event.target;
+  if (!target.name) return;
   if (target.type === "number") {
     // Typing is never interrupted; once the field is committed it shows the value actually used.
-    target.value = readFieldValue(target);
+    target.value = controlDisplayValue(target, readControlValue(target));
     return;
   }
-  if (target.tagName !== "SELECT") return;
+  if (isTypedField(target)) return;
 
+  // Selects, checkboxes and radio buttons can change which fields the editor shows, so the whole
+  // view re-renders. Changing the income type resets its type-specific defaults but keeps its
+  // identity and label.
   const row = target.closest("[data-kind]");
-  if (!row) {
-    // Top-level selects, including the meal-payment method, update the selected proposal directly.
-    updateProposalField(target);
-    renderForm();
-    renderResults();
-    return;
-  }
-  // Changing the income type resets its type-specific defaults but keeps its identity and label.
-  if (row.dataset.kind === "income" && target.name === "type") {
+  if (row?.dataset.kind === "income" && target.name === "type") {
     replaceIncomeType(row.dataset.id, target.value);
   } else {
     updateProposalField(target);
   }
-  renderForm();
-  renderResults();
+  render();
 });
 
 form.addEventListener("click", (event) => {
@@ -122,13 +131,20 @@ form.addEventListener("click", (event) => {
 
   const proposal = selectedProposal();
   const row = button.closest("[data-kind]");
+  let addedItemId = null;
   switch (button.dataset.action) {
-    case "add-income":
-      proposal.incomeItems.push(createIncomeItem("annualBonus"));
+    case "add-income": {
+      const item = createIncomeItem("annualBonus");
+      proposal.incomeItems.push(item);
+      addedItemId = item.id;
       break;
-    case "add-deduction":
-      proposal.deductionItems.push(createDeductionItem());
+    }
+    case "add-deduction": {
+      const item = createDeductionItem();
+      proposal.deductionItems.push(item);
+      addedItemId = item.id;
       break;
+    }
     case "remove-income":
       proposal.incomeItems = proposal.incomeItems.filter((item) => item.id !== row.dataset.id);
       break;
@@ -138,48 +154,30 @@ form.addEventListener("click", (event) => {
     default:
       return;
   }
-  renderForm();
-  renderResults();
-});
+  render();
 
-rnhToggle.addEventListener("change", () => {
-  state.rnhEnabled = rnhToggle.checked;
-  renderResults();
-});
-
-rnhLimit.addEventListener("input", () => {
-  state.rnhLimit = clampToLimit(Number(rnhLimit.value) / 100, SETTINGS_LIMITS.rnhLimit);
-  renderResults();
-});
-
-rnhLimit.addEventListener("change", () => {
-  rnhLimit.value = toPercentInput(state.rnhLimit);
+  // A new item receives the focus so it can be filled in straight away.
+  if (addedItemId !== null) {
+    form.querySelector(`[data-id="${addedItemId}"]`)?.querySelector("input, select")?.focus();
+  } else {
+    form.querySelector(`[data-action="${FOCUS_AFTER_REMOVAL[button.dataset.action]}"]`)?.focus();
+  }
 });
 
 function selectedProposal() {
   return state.proposals.find((proposal) => proposal.id === state.selectedProposalId);
 }
 
-// Reads a form control's value; numbers are clamped to the shared domain limits so that every
-// value in state is calculable and can be exported and imported again.
-function readFieldValue(target) {
-  if (target.type === "checkbox") return target.checked;
-  if (target.type !== "number") return target.value;
-  const kind = target.closest("[data-kind]")?.dataset.kind ?? "proposal";
-  const limit = getFieldLimit(kind, target.name);
-  return limit ? clampToLimit(target.value, limit) : Number(target.value);
-}
-
-// Converts a stored fraction into the percentage shown in the form, without floating-point noise.
-function toPercentInput(rate) {
-  return Math.round(rate * 10000) / 100;
+// Text and number fields are typed into; every other control commits its value on change.
+function isTypedField(target) {
+  return target.tagName === "INPUT" && (target.type === "text" || target.type === "number");
 }
 
 // Updates either a proposal field or a nested income/deduction item from a delegated form event.
 function updateProposalField(target) {
   const proposal = selectedProposal();
   const row = target.closest("[data-kind]");
-  const value = readFieldValue(target);
+  const value = readControlValue(target);
 
   if (!row) {
     proposal[target.name] = value;
@@ -200,39 +198,36 @@ function replaceIncomeType(itemId, type) {
   proposal.incomeItems[index] = { ...createIncomeItem(type), id: current.id, label: current.label };
 }
 
-// Keeps all UI regions derived from the same in-memory state.
+// Re-renders every region, including the editor's fields, from the same in-memory state.
 function render() {
-  renderSelect();
-  renderForm();
-  renderResults();
+  refresh({ rebuildEditor: true });
 }
 
-function renderSelect() {
-  renderProposalSelect(proposalSelect, state.proposals, state.selectedProposalId);
-}
-
-function renderForm() {
-  renderInputCard(form, selectedProposal());
-  rnhToggle.checked = state.rnhEnabled;
-  rnhLimit.value = toPercentInput(state.rnhLimit);
-  ssRate.textContent = formatPercent(socialSecurityPt.employeeRate);
-}
-
+// Refreshes every calculated value after typing, without rebuilding the editor's fields.
 function renderResults() {
-  const results = state.proposals.map((proposal) => calculateProposal(proposal, {
-    rnhEnabled: state.rnhEnabled,
-    rnhLimit: state.rnhLimit,
-    socialSecurityRate: socialSecurityPt.employeeRate,
-  }));
+  refresh({ rebuildEditor: false });
+}
+
+function refresh({ rebuildEditor }) {
+  const results = state.proposals.map((proposal) => calculateProposal(proposal));
+  const selectedResult = results.find((result) => result.id === state.selectedProposalId);
+
+  if (rebuildEditor) {
+    renderPreservingFocus(form, () => renderInputCard(form, selectedProposal(), selectedResult));
+  } else {
+    updateItemTotals(form, selectedResult);
+  }
+  renderPreservingFocus(proposalTabs, () => renderProposalTabs(proposalTabs, results, state.selectedProposalId));
   renderSummaryResults(summaryResults, results);
-  renderDetailedResults(detailedResults, results, collapsedDetailProposalIds);
+  renderDetailedResults(detailedResults, results, detailPreferences);
+  removeProposalButton.disabled = state.proposals.length === 1;
 }
 
 render();
 
 // Attach the local file-import workflow after the initial interface has rendered.
 const loadSimulationButton = document.querySelector("#open-import");
-loadSimulationButton.textContent = pt.importSimulation.button;
+loadSimulationButton.querySelector(".button-label").textContent = pt.importSimulation.button;
 initialiseSimulationImport({
   state,
   openButton: loadSimulationButton,

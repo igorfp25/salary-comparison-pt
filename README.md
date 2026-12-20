@@ -1,58 +1,59 @@
-# Comparador de Salário PT
+# Salary Comparison PT
 
-Aplicação estática para comparar propostas de remuneração para trabalhador subordinado em Portugal.
+A static web app for comparing salary proposals for employees in Portugal.
 
-## Como usar localmente
+## Running locally
 
-O projeto usa apenas HTML, CSS e JavaScript nativo, sem dependências. Como os scripts são módulos ES, os navegadores bloqueiam-nos quando o `index.html` é aberto diretamente como ficheiro (`file://`); é preciso servir a pasta com um servidor local, por exemplo:
+The project uses only HTML, CSS and vanilla JavaScript, with no dependencies. Because the scripts are ES modules, browsers block them when `index.html` is opened directly as a file (`file://`), so the folder must be served by a local server, for example:
 
 ```sh
 python -m http.server 8000 --bind 127.0.0.1
 ```
 
-Depois abra `http://localhost:8000` no navegador.
+Then open `http://localhost:8000` in your browser.
 
-## Testes e validação
+## Tests and validation
 
-É necessário ter Node.js 24 ou superior instalado para executar a suíte. Use `npm test` para executar os testes automatizados e `npm run check` para verificar a sintaxe dos pontos de entrada. O workflow em `.github/workflows/validate.yml` executa a verificação de sintaxe e os testes em cada push e pull request; um workflow de publicação pode depender deste resultado antes de fazer o deploy.
+Running the test suite requires Node.js 24 or later. Use `npm test` to run the automated tests and `npm run check` to syntax-check the entry points. The workflow in `.github/workflows/validate.yml` runs the syntax check and the tests on every push and pull request; a publishing workflow can depend on its result before deploying.
 
-## Publicação gratuita
+## Free hosting
 
-Este repositório foi pensado para GitHub Pages:
+This repository is designed for GitHub Pages:
 
-1. Faça push para o GitHub.
-2. Em `Settings > Pages`, selecione `Deploy from a branch`.
-3. Escolha a branch `main` e a pasta `/ (root)`.
+1. Push the repository to GitHub.
+2. In `Settings > Pages`, select `Deploy from a branch`.
+3. Choose the `main` branch and the `/ (root)` folder.
 
-## Estrutura
+## Structure
 
-- `index.html`: tela principal.
-- `styles.css`: estilos responsivos.
-- `src/app.js`: estado, eventos e ligação entre módulos.
-- `src/calculator.js`: regras de cálculo reutilizáveis.
-- `src/data/`: tabelas versionadas de IRS, subsídio de alimentação e Segurança Social.
-- `src/domain/`: modelos de propostas, rendimentos e descontos, e limites dos campos numéricos.
-- `src/ui/`: renderização da interface (cartão de inputs, resultados, diálogos).
-- `src/features/`, `src/import/`, `src/export/`, `src/simulation/`: importação e exportação de simulações, incluindo a cifra local.
-- `src/i18n/pt.js`: todos os textos da interface em português, preparados para futuras traduções.
-- `docs/architecture.md`: arquitetura proposta e evolução do produto.
-- `docs/privacy.md`: política técnica de privacidade e não persistência.
+- `index.html`: the main page.
+- `styles.css`: responsive styles.
+- `src/app.js`: state, events and the wiring between modules.
+- `src/calculator.js`: reusable calculation rules.
+- `src/data/`: versioned tables for IRS (personal income tax), the meal allowance and Social Security.
+- `src/domain/`: proposal, income and deduction models, and the limits of the numeric fields.
+- `src/ui/`: interface rendering (proposal tabs, editor, results, dialogs).
+- `src/features/`, `src/import/`, `src/export/`, `src/simulation/`: importing and exporting simulations, including local encryption.
+- `src/i18n/pt.js`: all interface text, in Portuguese, ready for future translations.
+- `docs/architecture.md`: the proposed architecture and the product's evolution.
+- `docs/privacy.md`: the technical privacy and no-persistence policy.
 
-## Privacidade
+## Privacy
 
-A aplicação não usa backend, contas, cookies, analytics, `localStorage` ou `sessionStorage`.
-Os valores digitados ficam apenas no estado temporário da página, em memória, e desaparecem ao recarregar ou fechar o separador.
+The app uses no backend, accounts, cookies, analytics, `localStorage` or `sessionStorage`.
+The values you enter stay only in the page's temporary state, in memory, and disappear when you reload or close the tab.
 
-Pode guardar todas as propostas visíveis num ficheiro JSON local. A aplicação mostra um aviso de dados sensíveis antes da exportação e pode proteger o ficheiro com uma palavra-passe que não é guardada.
+You can save all visible proposals to a local JSON file. The app shows a sensitive-data warning before exporting and can protect the file with a password, which is not stored.
 
-Também pode importar uma exportação JSON e escolher entre substituir a simulação atual (com confirmação) ou adicionar as propostas importadas. Os ficheiros protegidos pedem a palavra-passe usada na exportação.
+You can also import a JSON export and choose to replace the current simulation (after confirming) or to add the imported proposals. Protected files ask for the password used when they were exported. Files saved by earlier versions are still accepted: the non-habitual resident (RNH) setting they had is applied to every proposal in the file.
 
-## Nota fiscal
+## Tax notes
 
-Os cálculos são uma simulação baseada nas premissas configuradas e na tabela de IRS versionada no projeto. O objetivo é comparar o rendimento líquido anual de diferentes propostas:
+The calculations are a simulation based on the configured assumptions and on the IRS table versioned in the project. The goal is to compare the annual net income of different proposals:
 
-- O IRS é estimado com as tabelas oficiais de retenção na fonte (casado, único titular, sem dependentes), aplicadas ao rendimento anual repartido por 14 pagamentos. Assim, propostas com o mesmo rendimento anual têm a mesma taxa, independentemente de pagarem 12 ou 14 salários.
-- Não inclui deduções nem o acerto anual da declaração de IRS.
-- Os valores mensais são médias (total anual ÷ 12) para comparação, não o valor recebido em cada mês.
+- IRS is estimated with the official withholding tax tables (married, sole earner, no dependants), applied to the annual income spread over 14 payments. Proposals with the same annual income therefore get the same rate, whether they pay 12 or 14 salaries.
+- The RNH IRS cap (off by default) is set on each proposal, so proposals with and without RNH can be compared. The Social Security rate (11%) is the same for all of them.
+- Deductions and the annual settlement of the IRS return are not included.
+- Monthly values are averages (annual total ÷ 12) for comparison, not the amount received in each month.
 
-Para uso público, valide as regras e tabelas oficiais vigentes antes de publicar.
+For public use, check the official rules and tables currently in force before publishing.

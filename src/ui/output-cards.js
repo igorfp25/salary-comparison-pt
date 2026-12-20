@@ -1,14 +1,36 @@
 import { LINE_KINDS, roundCurrency } from "../calculator.js";
+import { formatMessage } from "../i18n/format-message.js";
 import { pt } from "../i18n/pt.js";
 import { formatMoney, formatPercent } from "./format.js";
 import { escapeHtml } from "./html.js";
+import { proposalMarker, proposalTitle } from "./proposal-display.js";
+import { renderSegmentedControl } from "./segmented-control.js";
 
 // Results use calendar months for averages, independently of the proposal's salary payment count.
 const MONTHS_PER_YEAR = 12;
 
+/** Views of the detail tables: every column, annual amounts only, or monthly averages only. */
+export const DETAIL_VIEWS = Object.freeze({
+  complete: "complete",
+  annual: "annual",
+  monthly: "monthly",
+});
+
+/**
+ * Creates the presentation-only preferences of the detail tables: the selected view and the
+ * proposals whose lines the user collapsed. They are kept outside the simulation state, so they
+ * are never exported, and they survive the frequent result re-renders.
+ *
+ * @returns {{ view: string, collapsedProposalIds: Set<string> }} The default preferences.
+ */
+export function createDetailPreferences() {
+  return { view: DETAIL_VIEWS.complete, collapsedProposalIds: new Set() };
+}
+
 /**
  * Renders the high-level comparison cards for all calculated proposals, followed by short notes
- * explaining what the estimates represent.
+ * explaining what the estimates represent. When proposals are compared, each card shows its rank
+ * and how far its annual net is from the best one.
  *
  * @param {{ innerHTML: string }} container - The summary results element.
  * @param {object[]} results - Results from calculateProposal, in display order.
@@ -16,6 +38,7 @@ const MONTHS_PER_YEAR = 12;
 export function renderSummaryResults(container, results) {
   const copy = pt.results.summary;
   const best = findBestResult(results);
+  const isComparison = results.length > 1;
 
   container.innerHTML = `
     <div class="results-heading">
@@ -23,10 +46,10 @@ export function renderSummaryResults(container, results) {
         <h2>${copy.title}</h2>
         <p>${copy.description}</p>
       </div>
-      ${results.length > 1 ? bestResultNotice(best, copy) : ""}
+      ${isComparison ? bestResultNotice(best, copy) : ""}
     </div>
     <div class="summary-cards">
-      ${results.map((result) => renderSummaryCard(result, best, copy, results.length)).join("")}
+      ${results.map((result, index) => renderSummaryCard(result, index, isComparison ? standingOf(result, results, best) : null, copy)).join("")}
     </div>
     <ul class="results-notes">
       ${pt.results.notes.map((note) => `<li>${note}</li>`).join("")}
@@ -35,67 +58,67 @@ export function renderSummaryResults(container, results) {
 }
 
 /**
- * Renders the per-line annual and monthly calculation breakdown.
+ * Renders the per-line breakdown of every proposal, one table each. Every table holds both the
+ * annual and the average monthly columns; the selected view decides through CSS which of them
+ * show, so switching views does not re-render the tables.
  *
  * @param {{ innerHTML: string }} container - The detailed results element.
  * @param {object[]} results - Results from calculateProposal, in display order.
- * @param {Set<string>} [collapsedProposalIds] - Proposals whose lines start hidden, so a collapse
- *   chosen by the user survives re-renders.
+ * @param {{ view: string, collapsedProposalIds: Set<string> }} [preferences] - The selected view
+ *   and the proposals whose lines start hidden, so the user's choices survive re-renders.
  */
-export function renderDetailedResults(container, results, collapsedProposalIds = new Set()) {
+export function renderDetailedResults(container, results, preferences = createDetailPreferences()) {
   const copy = pt.results.details;
 
   container.innerHTML = `
-    <article class="panel details-card">
+    <article class="panel details-card" data-detail-view="${escapeHtml(preferences.view)}">
       <header class="details-card-heading">
         <div>
           <h2>${copy.title}</h2>
           <p>${copy.description}</p>
         </div>
+        ${renderSegmentedControl({
+          name: "detail-view",
+          legend: copy.views.label,
+          choices: Object.values(DETAIL_VIEWS).map((view) => [view, copy.views[view]]),
+          selectedValue: preferences.view,
+          hideLegend: true,
+        })}
       </header>
-      <div class="table-wrap">
-        <table class="details-table">
-          <caption>${copy.caption}</caption>
-          <thead>
-            <tr>
-              <th scope="col">${copy.item}</th>
-              <th scope="col">${copy.averageMonthlyGross}</th>
-              <th scope="col">${copy.annualGross}</th>
-              <th scope="col">${copy.averageMonthlyDiscounts}</th>
-              <th scope="col">${copy.annualDiscounts}</th>
-              <th scope="col">${copy.averageMonthlyNet}</th>
-              <th scope="col">${copy.annualNet}</th>
-            </tr>
-          </thead>
-          ${results.map((result) => renderProposalDetails(result, copy, collapsedProposalIds.has(result.id))).join("")}
-        </table>
-      </div>
+      ${results.map((result, index) => renderProposalDetails(result, index, copy, preferences.collapsedProposalIds.has(result.id))).join("")}
     </article>
   `;
 }
 
 /**
- * Handles detail toggles through one delegated listener that survives result re-renders.
+ * Handles the detail controls through delegated listeners that survive result re-renders: the
+ * view switch and each proposal's show/hide toggle. Both update the page in place, so the control
+ * keeps the focus, and record the choice in `preferences` for the next render.
  *
  * @param {HTMLElement} container - The detailed results element.
- * @param {Set<string>} [collapsedProposalIds] - Updated with the proposals the user collapses;
- *   pass the same set to renderDetailedResults.
+ * @param {{ view: string, collapsedProposalIds: Set<string> }} [preferences] - Updated with the
+ *   user's choices; pass the same object to renderDetailedResults.
  */
-export function initialiseDetailedResultToggles(container, collapsedProposalIds = new Set()) {
+export function initialiseDetailedResultControls(container, preferences = createDetailPreferences()) {
   container.addEventListener("click", (event) => {
     const button = event.target.closest("button[data-action='toggle-details']");
     if (!button) return;
 
-    const proposalDetails = button.closest(".proposal-details");
     const isExpanded = button.getAttribute("aria-expanded") === "true";
-    proposalDetails.querySelectorAll(".detail-line").forEach((line) => {
-      line.hidden = isExpanded;
-    });
+    button.closest(".proposal-details").querySelector(".detail-lines").hidden = isExpanded;
     button.setAttribute("aria-expanded", String(!isExpanded));
     button.textContent = isExpanded ? button.dataset.showLabel : button.dataset.hideLabel;
 
-    if (isExpanded) collapsedProposalIds.add(button.dataset.proposalId);
-    else collapsedProposalIds.delete(button.dataset.proposalId);
+    if (isExpanded) preferences.collapsedProposalIds.add(button.dataset.proposalId);
+    else preferences.collapsedProposalIds.delete(button.dataset.proposalId);
+  });
+
+  container.addEventListener("change", (event) => {
+    const input = event.target;
+    if (input.name !== "detail-view" || !Object.values(DETAIL_VIEWS).includes(input.value)) return;
+
+    preferences.view = input.value;
+    input.closest(".details-card").dataset.detailView = input.value;
   });
 }
 
@@ -112,19 +135,33 @@ export function lineLabel(line) {
   return pt.results.lines[line.kind] ?? pt.results.lines.income;
 }
 
-// Highlights the best annual-net result only when there is more than one proposal to compare.
-function renderSummaryCard(result, best, copy, proposalCount) {
-  const isBest = proposalCount > 1 && result.id === best.id;
+// Places a result in the comparison: whether it is the best, its rank (equal nets share a rank)
+// and how much annual net it is short of the best result.
+function standingOf(result, results, best) {
+  return {
+    isBest: result.id === best.id,
+    rank: 1 + results.filter((other) => other.annualNet > result.annualNet).length,
+    gap: roundCurrency(best.annualNet - result.annualNet),
+  };
+}
+
+// The standing is null when there is only one proposal, so nothing is compared.
+function renderSummaryCard(result, index, standing, copy) {
+  const badges = [
+    result.rnhEnabled ? rnhBadge(result.rnhLimit, copy) : "",
+    standing ? standingBadge(standing, copy) : "",
+  ].join("");
 
   return `
-    <article class="summary-card ${isBest ? "is-best" : ""}">
+    <article class="summary-card${standing?.isBest ? " is-best" : ""}">
       <header class="summary-card-heading">
-        <h3>${escapeHtml(result.name)}</h3>
-        ${isBest ? `<span class="result-badge">${copy.bestBadge}</span>` : ""}
+        <h3>${proposalMarker(index)}<span>${escapeHtml(proposalTitle(result.name))}</span></h3>
+        ${badges ? `<div class="summary-card-badges">${badges}</div>` : ""}
       </header>
       <div class="key-result">
         <span>${copy.annualNet}</span>
         <strong>${formatMoney(result.annualNet)}</strong>
+        ${standing ? `<span class="key-result-delta">${gapText(standing, copy)}</span>` : ""}
       </div>
       <dl class="summary-metrics">
         ${summaryMetric(copy.annualGross, formatMoney(result.annualGross))}
@@ -135,66 +172,105 @@ function renderSummaryCard(result, best, copy, proposalCount) {
   `;
 }
 
+function standingBadge({ isBest, rank }, copy) {
+  if (isBest) return `<span class="result-badge is-best">${copy.bestBadge}</span>`;
+  return `<span class="result-badge is-rank"><span class="visually-hidden">${copy.rankLabel} </span>${formatMessage(copy.rank, { rank })}</span>`;
+}
+
+// A copy of the best proposal ties with it: saying so reads better than a gap of zero.
+function gapText({ isBest, gap }, copy) {
+  if (isBest) return "";
+  return gap > 0 ? formatMessage(copy.deltaToBest, { amount: formatMoney(gap) }) : copy.tieWithBest;
+}
+
+function rnhBadge(limit, copy) {
+  const values = { limit: formatPercent(limit) };
+  return `<span class="result-badge is-rnh" title="${escapeHtml(formatMessage(copy.rnhBadgeTitle, values))}">${formatMessage(copy.rnhBadge, values)}</span>`;
+}
+
 function bestResultNotice(best, copy) {
   return `
     <p class="best-result-notice">
       <span>${copy.best}</span>
-      <strong>${escapeHtml(best.name)} · ${formatMoney(best.annualNet)}</strong>
+      <strong>${escapeHtml(proposalTitle(best.name))} · ${formatMoney(best.annualNet)}</strong>
     </p>
   `;
 }
 
-function renderProposalDetails(result, copy, isCollapsed) {
-  const toggleLabel = isCollapsed ? copy.showLines : copy.hideLines;
+function renderProposalDetails(result, index, copy, isCollapsed) {
+  const id = escapeHtml(result.id);
+  const title = escapeHtml(proposalTitle(result.name));
+  const totals = { gross: result.annualGross, discounts: totalDiscountsFor(result), net: result.annualNet };
+  // The monthly net total is the calculator's own average, so it matches the summary card.
+  const monthlyTotals = { ...monthlyAverages(totals), net: result.averageMonthlyNet };
+
   return `
-    <tbody class="proposal-details">
-      <tr class="proposal-group-row">
-        <th colspan="7" scope="rowgroup">
-          <div class="proposal-group-heading">
-            <div><span>${copy.proposal}</span>${escapeHtml(result.name)}</div>
-            <button type="button" class="details-toggle" data-action="toggle-details" data-proposal-id="${escapeHtml(result.id)}" data-show-label="${copy.showLines}" data-hide-label="${copy.hideLines}" aria-expanded="${!isCollapsed}">${toggleLabel}</button>
-          </div>
-        </th>
-      </tr>
-      ${result.lines.filter(hasNonZeroAmounts).map((line) => renderDetailLine(line, isCollapsed)).join("")}
-      ${renderTotalRow(result, copy)}
-    </tbody>
+    <div class="proposal-details">
+      <div class="proposal-details-heading">
+        <h3>${proposalMarker(index)}<span>${title}</span></h3>
+        <button type="button" class="secondary details-toggle" data-action="toggle-details" data-proposal-id="${id}" data-show-label="${copy.showLines}" data-hide-label="${copy.hideLines}" aria-controls="detail-lines-${id}" aria-expanded="${!isCollapsed}">${isCollapsed ? copy.showLines : copy.hideLines}</button>
+      </div>
+      <div class="table-wrap">
+        <table class="details-table">
+          <caption class="visually-hidden">${formatMessage(copy.caption, { name: title })}</caption>
+          ${renderDetailsHeader(copy)}
+          <tbody id="detail-lines-${id}" class="detail-lines"${isCollapsed ? " hidden" : ""}>
+            ${result.lines.filter(hasNonZeroAmounts).map(renderDetailLine).join("")}
+          </tbody>
+          <tfoot>
+            ${amountRow(copy.total, totals, monthlyTotals)}
+          </tfoot>
+        </table>
+      </div>
+    </div>
   `;
 }
 
-function renderDetailLine(line, isHidden) {
-  const annualDiscounts = discountsFor(line);
+// Two header rows group the measures by period, so the complete view reads as
+// "Anual: Bruto, Descontos, Líquido" followed by "Média mensal: Bruto, Descontos, Líquido".
+function renderDetailsHeader(copy) {
+  const measures = [copy.gross, copy.discounts, copy.net];
+  const measureHeaders = (period) => measures
+    .map((measure, column) => `<th scope="col" class="${periodClass(period, column)}">${measure}</th>`)
+    .join("");
+
   return `
-    <tr class="detail-line"${isHidden ? " hidden" : ""}>
-      <th scope="row">${escapeHtml(lineLabel(line))}</th>
-      <td>${formatMoney(line.annualGross / MONTHS_PER_YEAR)}</td>
-      <td>${formatMoney(line.annualGross)}</td>
-      <td>${formatMoney(annualDiscounts / MONTHS_PER_YEAR)}</td>
-      <td>${formatMoney(annualDiscounts)}</td>
-      <td>${formatMoney(line.annualNet / MONTHS_PER_YEAR)}</td>
-      <td>${formatMoney(line.annualNet)}</td>
-    </tr>
+    <thead>
+      <tr>
+        <th scope="col" rowspan="2" class="details-item-header">${copy.item}</th>
+        <th scope="col" colspan="3" class="period-group period-annual period-start">${copy.annualGroup}</th>
+        <th scope="col" colspan="3" class="period-group period-monthly period-start">${copy.monthlyGroup}</th>
+      </tr>
+      <tr>${measureHeaders("annual")}${measureHeaders("monthly")}</tr>
+    </thead>
   `;
+}
+
+function renderDetailLine(line) {
+  const amounts = { gross: line.annualGross, discounts: discountsFor(line), net: line.annualNet };
+  return amountRow(escapeHtml(lineLabel(line)), amounts, monthlyAverages(amounts));
+}
+
+function amountRow(label, annual, monthly) {
+  const cells = (period, amounts) => [amounts.gross, amounts.discounts, amounts.net]
+    .map((amount, column) => `<td class="${periodClass(period, column)}">${formatMoney(amount)}</td>`)
+    .join("");
+  return `<tr><th scope="row">${label}</th>${cells("annual", annual)}${cells("monthly", monthly)}</tr>`;
+}
+
+// Each cell carries its period, so CSS can show one period at a time. The first column of a period
+// also draws the separator between the two groups.
+function periodClass(period, column) {
+  return `period-${period}${column === 0 ? " period-start" : ""}`;
+}
+
+function monthlyAverages({ gross, discounts, net }) {
+  return { gross: gross / MONTHS_PER_YEAR, discounts: discounts / MONTHS_PER_YEAR, net: net / MONTHS_PER_YEAR };
 }
 
 // Omits calculation lines that would display zero across every monetary column.
 function hasNonZeroAmounts(line) {
   return line.annualGross !== 0 || line.annualNet !== 0;
-}
-
-function renderTotalRow(result, copy) {
-  const annualDiscounts = totalDiscountsFor(result);
-  return `
-    <tr class="details-total-row">
-      <th scope="row">${copy.total}</th>
-      <td>${formatMoney(result.annualGross / MONTHS_PER_YEAR)}</td>
-      <td>${formatMoney(result.annualGross)}</td>
-      <td>${formatMoney(annualDiscounts / MONTHS_PER_YEAR)}</td>
-      <td>${formatMoney(annualDiscounts)}</td>
-      <td>${formatMoney(result.averageMonthlyNet)}</td>
-      <td>${formatMoney(result.annualNet)}</td>
-    </tr>
-  `;
 }
 
 function summaryMetric(label, value) {

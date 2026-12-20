@@ -1,5 +1,6 @@
 import { irsPt } from "./data/irs-pt-brackets.js";
 import { getMealTaxFreeDailyLimit } from "./data/meal-allowance-pt.js";
+import { rnhPt } from "./data/rnh-pt.js";
 import { socialSecurityPt } from "./data/social-security-pt.js";
 
 // The withholding tables are designed around the standard 14 annual salary payments. The rate is
@@ -39,22 +40,23 @@ export function roundCurrency(value) {
  * Inputs are defensively coerced to finite, non-negative numbers, so partially edited or
  * malformed proposals still produce finite results instead of NaN or untaxed income.
  *
- * @param {object} input - The proposal to calculate.
- * @param {object} [config] - Overrides for the IRS table, rates and working-day assumption.
- * @returns {object} Annual totals, the applied IRS rate and the individual calculation lines.
- *   Each line has a `kind` (see LINE_KINDS), the user's `label` (possibly empty) and, for
- *   additional income, the income `type`.
+ * @param {object} input - The proposal to calculate, including its own RNH cap settings.
+ * @param {object} [config] - Overrides for the IRS table, Social Security rate and working-day
+ *   assumption.
+ * @returns {object} Annual totals, the applied IRS rate, the RNH settings that produced it and the
+ *   individual calculation lines. Each line has a `kind` (see LINE_KINDS), the user's `label`
+ *   (possibly empty) and, for additional income, the income `type`. Income and deduction lines
+ *   also carry the `itemId` of the item they come from.
  */
 export function calculateProposal(input, config = {}) {
   // Defaults provide a stable calculation baseline while allowing callers to override assumptions.
   const settings = {
     irsTable: irsPt,
     socialSecurityRate: socialSecurityPt.employeeRate,
-    rnhEnabled: false,
-    rnhLimit: 0.2,
     workingDaysPerMonth: 22,
     ...config,
   };
+  const rnh = rnhSettings(input);
   const salaryMonths = number(input.salaryMonths, 14);
   const baseSalary = number(input.baseSalary);
   const annualBaseSalary = baseSalary * salaryMonths;
@@ -68,7 +70,7 @@ export function calculateProposal(input, config = {}) {
     + meal.annualTaxable
     + incomeItems.reduce((total, item, index) => total + (item.subjectToIrs ? incomeAmounts[index] : 0), 0);
   const monthlyTaxableIncome = annualTaxableForIrs / IRS_REFERENCE_PAYMENTS_PER_YEAR;
-  const irsRate = resolveIrsRate(monthlyTaxableIncome, settings);
+  const irsRate = resolveIrsRate(monthlyTaxableIncome, { irsTable: settings.irsTable, ...rnh });
   const ssRate = settings.socialSecurityRate;
 
   const salaryLine = incomeLine({ kind: LINE_KINDS.baseSalary }, annualBaseSalary, true, true, irsRate, ssRate);
@@ -77,7 +79,7 @@ export function calculateProposal(input, config = {}) {
     incomeLine({ kind: LINE_KINDS.mealAllowanceTaxable }, meal.annualTaxable, true, true, irsRate, ssRate),
   ];
   const incomeLines = incomeItems.map((item, index) => incomeLine(
-    { kind: LINE_KINDS.income, type: item.type, label: item.label ?? "" },
+    { kind: LINE_KINDS.income, type: item.type, label: item.label ?? "", itemId: item.id },
     incomeAmounts[index],
     Boolean(item.subjectToIrs),
     Boolean(item.subjectToSs),
@@ -85,7 +87,7 @@ export function calculateProposal(input, config = {}) {
     ssRate,
   ));
   const deductionLines = deductionItems.map((item) => deductionLine(
-    { kind: LINE_KINDS.deduction, label: item.label ?? "" },
+    { kind: LINE_KINDS.deduction, label: item.label ?? "", itemId: item.id },
     annualDeductionAmount(item, annualBaseSalary),
   ));
   const earningLines = [salaryLine, ...mealLines, ...incomeLines];
@@ -95,6 +97,8 @@ export function calculateProposal(input, config = {}) {
   return {
     id: input.id,
     name: input.name,
+    rnhEnabled: rnh.rnhEnabled,
+    rnhLimit: rnh.rnhLimit,
     monthlyTaxableIncome: roundCurrency(monthlyTaxableIncome),
     irsRate,
     annualGross: roundCurrency(earningLines.reduce((total, line) => total + line.annualGross, 0)),
@@ -128,6 +132,15 @@ export function resolveIrsRate(monthlyTaxableIncome, settings) {
   return settings.rnhEnabled && calculatedRate > settings.rnhLimit
     ? settings.rnhLimit
     : Math.max(calculatedRate, 0);
+}
+
+// The RNH cap is a property of each proposal, so offers with and without the regime can be
+// compared. Only an explicit `true` enables it; a missing limit falls back to the statutory rate.
+function rnhSettings(input) {
+  return {
+    rnhEnabled: input.rnhEnabled === true,
+    rnhLimit: number(input.rnhLimit, rnhPt.irsRateLimit),
+  };
 }
 
 function incomeLine(identity, annualGross, subjectToIrs, subjectToSs, irsRate, socialSecurityRate) {

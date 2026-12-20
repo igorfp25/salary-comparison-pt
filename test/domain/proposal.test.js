@@ -35,3 +35,18 @@ test("cloning a proposal creates new identifiers for the proposal and its items"
 test("proposals have no built-in display name so callers supply localised text", () => {
   assert.equal(createProposal().name, "");
 });
+
+test("new proposals have the RNH cap turned off, with the statutory 20% limit ready to enable", () => {
+  const proposal = createProposal("Offer");
+
+  assert.equal(proposal.rnhEnabled, false);
+  assert.equal(proposal.rnhLimit, 0.2);
+});
+
+test("cloning a proposal keeps its own RNH settings", () => {
+  const proposal = { ...createProposal("Original"), rnhEnabled: true, rnhLimit: 0.15 };
+  const clone = cloneProposal(proposal, "Copy");
+
+  assert.equal(clone.rnhEnabled, true);
+  assert.equal(clone.rnhLimit, 0.15);
+});

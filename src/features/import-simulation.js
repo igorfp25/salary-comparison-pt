@@ -52,21 +52,19 @@ export function initialiseSimulationImport({ state, openButton, fileInput, dialo
 }
 
 /**
- * Applies the validated proposals and shared assumptions after replacement is confirmed.
+ * Applies the validated proposals and selection after replacement is confirmed.
  *
  * @param {object} state - The in-memory application state, updated in place.
  * @param {object} importedSimulation - A simulation returned by readSimulationFile.
  */
 export function replaceSimulation(state, importedSimulation) {
-  state.rnhEnabled = importedSimulation.rnhEnabled;
-  state.rnhLimit = importedSimulation.rnhLimit;
   state.proposals = importedSimulation.proposals;
   state.selectedProposalId = importedSimulation.selectedProposalId;
 }
 
 /**
- * Adds fresh proposal copies while keeping the current simulation's shared assumptions.
- * Copies get new IDs so they can never collide with proposals already in memory.
+ * Adds fresh proposal copies, each keeping its own RNH settings, without changing the proposals
+ * already in memory. Copies get new IDs so they can never collide with existing proposals.
  *
  * @param {object} state - The in-memory application state, updated in place.
  * @param {object[]} importedProposals - Validated proposals; must not be empty.

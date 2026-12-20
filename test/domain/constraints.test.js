@@ -12,6 +12,7 @@ import {
 
 test("getFieldLimit resolves limits by model kind and ignores unknown or inherited fields", () => {
   assert.equal(getFieldLimit("proposal", "salaryMonths"), PROPOSAL_LIMITS.salaryMonths);
+  assert.equal(getFieldLimit("proposal", "rnhLimit"), PROPOSAL_LIMITS.rnhLimit);
   assert.equal(getFieldLimit("income", "payments"), INCOME_ITEM_LIMITS.payments);
   assert.equal(getFieldLimit("deduction", "dependents"), DEDUCTION_ITEM_LIMITS.dependents);
   assert.equal(getFieldLimit("proposal", "name"), undefined);
@@ -43,6 +44,15 @@ test("clampToLimit turns empty, invalid and out-of-range input into an acceptabl
   assert.equal(clampToLimit("12.6", months), 13);
   assert.equal(clampToLimit("1500.55", PROPOSAL_LIMITS.baseSalary), 1500.55);
   assert.equal(clampToLimit(1e20, PROPOSAL_LIMITS.baseSalary), PROPOSAL_LIMITS.baseSalary.max);
+});
+
+test("the RNH limit is a fraction between 0% and 100%", () => {
+  const { rnhLimit } = PROPOSAL_LIMITS;
+
+  assert.equal(isWithinLimit(0.2, rnhLimit), true);
+  assert.equal(isWithinLimit(1.5, rnhLimit), false);
+  assert.equal(clampToLimit(1.5, rnhLimit), 1);
+  assert.equal(clampToLimit(-0.1, rnhLimit), 0);
 });
 
 test("every clamped value satisfies its limit", () => {

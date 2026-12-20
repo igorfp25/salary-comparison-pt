@@ -3,7 +3,6 @@ import {
   INCOME_ITEM_LIMITS,
   isWithinLimit,
   PROPOSAL_LIMITS,
-  SETTINGS_LIMITS,
 } from "../domain/constraints.js";
 import { INCOME_TYPES, MEAL_ALLOWANCE_PAYMENT_METHODS } from "../domain/proposal.js";
 import {
@@ -36,6 +35,9 @@ const DEDUCTION_CALCULATION_MODES = new Set([
   "baseSalaryPercentage",
   "healthInsuranceFamily",
 ]);
+// Version 1 files stored one RNH setting for the whole simulation, plus the Social Security rate.
+const SHARED_RNH_FILE_VERSION = 1;
+const LEGACY_SOCIAL_SECURITY_RATE_LIMIT = Object.freeze({ min: 0, max: 1 });
 
 // Carries translation keys instead of UI text so file validation stays locale-independent.
 export class SimulationFileError extends Error {
@@ -61,10 +63,11 @@ export function inspectSimulationFile(fileText) {
 
 /**
  * Decrypts when necessary, then validates and returns only fields used by the current application.
+ * Version 1 files are upgraded first: their shared RNH setting is applied to every proposal.
  *
  * @param {string} fileText - Raw file contents.
  * @param {string | null} [password] - Password for encrypted files.
- * @returns {Promise<object>} The validated simulation.
+ * @returns {Promise<{ proposals: object[], selectedProposalId: string }>} The validated simulation.
  * @throws {SimulationFileError} When the file cannot be decrypted or fails validation.
  */
 export async function readSimulationFile(fileText, password = null) {
@@ -113,15 +116,15 @@ async function decryptSimulationExport(payload, password) {
 }
 
 function validateSimulationExport(simulationExport) {
-  if (
-    simulationExport.format !== SIMULATION_FILE_FORMAT
-    || simulationExport.version !== SIMULATION_FILE_VERSION
-    || !isRecord(simulationExport.simulation)
-  ) {
+  if (simulationExport.format !== SIMULATION_FILE_FORMAT || !isRecord(simulationExport.simulation)) {
+    throw new SimulationFileError("unsupportedFile");
+  }
+  const currentExport = upgradeSharedRnhExport(simulationExport);
+  if (currentExport.version !== SIMULATION_FILE_VERSION) {
     throw new SimulationFileError("unsupportedFile");
   }
 
-  const simulation = simulationExport.simulation;
+  const simulation = currentExport.simulation;
   const proposals = validateArray(simulation.proposals, validateProposal);
   if (proposals.length === 0 || proposals.length > MAX_PROPOSALS) {
     throw new SimulationFileError("invalidData");
@@ -133,15 +136,30 @@ function validateSimulationExport(simulationExport) {
     throw new SimulationFileError("invalidData");
   }
 
-  // socialSecurityRate is part of the version 1 contract and must be valid, but the app always
-  // applies the statutory rate, so it is not returned.
-  const settings = validateNumericFields(simulation, SETTINGS_LIMITS);
+  return { proposals, selectedProposalId };
+}
+
+// Upgrades a version 1 export, whose single RNH setting applied to every proposal, by copying that
+// setting into each proposal. The result is then validated exactly like a current export, so the
+// copied values must pass the same checks. Other versions are returned unchanged.
+function upgradeSharedRnhExport(simulationExport) {
+  if (simulationExport.version !== SHARED_RNH_FILE_VERSION) return simulationExport;
+
+  const { rnhEnabled, rnhLimit, socialSecurityRate, proposals, selectedProposalId } = simulationExport.simulation;
+  // The Social Security rate is part of the version 1 contract and must be valid, but the app
+  // always applies the statutory rate, so it is dropped here.
+  if (!isWithinLimit(socialSecurityRate, LEGACY_SOCIAL_SECURITY_RATE_LIMIT) || !Array.isArray(proposals)) {
+    throw new SimulationFileError("invalidData");
+  }
 
   return {
-    rnhEnabled: validateBoolean(simulation.rnhEnabled),
-    rnhLimit: settings.rnhLimit,
-    proposals,
-    selectedProposalId,
+    ...simulationExport,
+    version: SIMULATION_FILE_VERSION,
+    simulation: {
+      // Entries that are not objects are kept as they are, for the proposal validator to reject.
+      proposals: proposals.map((proposal) => (isRecord(proposal) ? { ...proposal, rnhEnabled, rnhLimit } : proposal)),
+      selectedProposalId,
+    },
   };
 }
 
@@ -165,6 +183,7 @@ function validateProposal(proposal) {
     name: validateText(proposal.name),
     ...validateNumericFields(proposal, PROPOSAL_LIMITS),
     mealAllowancePaymentMethod: validateMealAllowancePaymentMethod(proposal.mealAllowancePaymentMethod),
+    rnhEnabled: validateBoolean(proposal.rnhEnabled),
     incomeItems,
     deductionItems,
   };

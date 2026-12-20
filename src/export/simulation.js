@@ -1,4 +1,3 @@
-import { socialSecurityPt } from "../data/social-security-pt.js";
 import { bytesToBase64, deriveSimulationKey, IV_LENGTH, SALT_LENGTH } from "../simulation/crypto.js";
 import {
   ENCRYPTED_SIMULATION_FILE_FORMAT,
@@ -8,9 +7,10 @@ import {
 } from "../simulation/file-format.js";
 
 /**
- * Creates a versioned snapshot containing every proposal and the shared calculation settings.
+ * Creates a versioned snapshot containing every proposal, each with its own RNH settings, and the
+ * selected proposal. The statutory Social Security rate is not exported: the app always applies it.
  *
- * @param {object} state - The in-memory application state.
+ * @param {{ proposals: object[], selectedProposalId: string }} state - The in-memory application state.
  * @returns {object} A plain, JSON-serialisable export.
  */
 export function createSimulationExport(state) {
@@ -19,11 +19,6 @@ export function createSimulationExport(state) {
     version: SIMULATION_FILE_VERSION,
     exportedAt: new Date().toISOString(),
     simulation: {
-      rnhEnabled: state.rnhEnabled,
-      rnhLimit: state.rnhLimit,
-      // Part of file-format version 1. The app always applies the statutory rate, but the field
-      // is still written so files stay readable by earlier versions of the app.
-      socialSecurityRate: socialSecurityPt.employeeRate,
       proposals: state.proposals,
       selectedProposalId: state.selectedProposalId,
     },
