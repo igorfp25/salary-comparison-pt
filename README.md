@@ -14,15 +14,17 @@ Then open `http://localhost:8000` in your browser.
 
 ## Tests and validation
 
-Running the test suite requires Node.js 24 or later. Use `npm test` to run the automated tests and `npm run check` to syntax-check the entry points. The workflow in `.github/workflows/validate.yml` runs the syntax check and the tests on every push and pull request; a publishing workflow can depend on its result before deploying.
+Running the test suite requires Node.js 24 or later. Use `npm test` to run the automated tests and `npm run check` to syntax-check the entry points. The workflow in `.github/workflows/validate.yml` runs the syntax check and the tests on every push and pull request; the publishing workflow reuses it before every deployment.
 
 ## Free hosting
 
-This repository is designed for GitHub Pages:
+This repository is designed for GitHub Pages. The site is published by the `.github/workflows/deploy-pages.yml` workflow, which only deploys after the syntax check and the tests pass:
 
 1. Push the repository to GitHub.
-2. In `Settings > Pages`, select `Deploy from a branch`.
-3. Choose the `main` branch and the `/ (root)` folder.
+2. In `Settings > Pages`, under `Build and deployment > Source`, select `GitHub Actions`.
+3. From then on, every push to the `main` branch publishes the site. To publish without a new push (for example, right after step 2), run the `Deploy Pages` workflow from the `Actions` tab.
+
+Only the files the page needs are published: `index.html`, `styles.css` and the `src/` folder. Tests, documentation and npm files stay off the site. To publish a new file or folder, add it to the workflow's `PUBLISHED_PATHS` list.
 
 ## Structure
 

@@ -18,6 +18,15 @@ The project is a dependency-free client-side web application:
 
 The application state is held only in memory. Reloading or closing the browser tab clears it unless the user has explicitly exported a local simulation file.
 
+### Publishing to GitHub Pages
+
+`.github/workflows/deploy-pages.yml` publishes the site, so the repository's Pages source must be set to "GitHub Actions". It runs on every push to `main` and on manual dispatch:
+
+1. It calls `.github/workflows/validate.yml` as a reusable workflow, so the syntax check and the test suite gate every deployment: if either fails, nothing is published. A manual run from a branch other than `main` runs the checks but does not deploy.
+2. It copies only what the page loads, `index.html`, `styles.css`, and `src/`, into a staging folder, uploads that folder as the Pages artifact, and deploys it. Tests, documentation, and npm metadata are never published.
+
+The published paths are listed once, in `PUBLISHED_PATHS` in that workflow, so serving a new top-level file or folder is a deliberate change to that list. The job only copies files, so there is still no build step, and because Actions deployments skip Jekyll, no `.nojekyll` file is needed. All runs share one concurrency group, so deployments never overlap.
+
 ## High-level component map
 
 ```text
@@ -162,7 +171,7 @@ The project uses Node's built-in test runner and no test framework dependency. T
 - input-card, proposal-tab, segmented-control, output-card (summary, detail views and toggles), export-dialog, and collapsible-panel behaviour, plus form-value reading and focus restoration, using lightweight DOM doubles; and
 - the stylesheet rule that keeps the `hidden` attribute effective over component `display` rules.
 
-Run `npm test` to execute the suite and `npm run check` to syntax-check the application and calculator entry points. `.github/workflows/validate.yml` runs both on pushes and pull requests with Node.js 24.
+Run `npm test` to execute the suite and `npm run check` to syntax-check the application and calculator entry points. `.github/workflows/validate.yml` runs both on pushes and pull requests with Node.js 24, and the Pages workflow calls it before every deployment.
 
 ## Extension guidelines
 

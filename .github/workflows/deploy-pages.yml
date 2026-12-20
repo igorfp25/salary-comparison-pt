@@ -1,0 +1,67 @@
+name: Deploy Pages
+
+# Publishes the site to GitHub Pages once the checks in validate.yml pass.
+# Requires Settings > Pages > Build and deployment > Source: "GitHub Actions".
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Deployments never overlap: a new run waits for the one in progress, which is
+# never cancelled, and only the newest waiting run is kept.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    uses: ./.github/workflows/validate.yml
+
+  deploy:
+    needs: validate
+    # Only main is published; a manual run from another branch only runs the checks.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          # This job never pushes, so the token is not left in the git config.
+          persist-credentials: false
+
+      - name: Stage published files
+        shell: bash
+        env:
+          # The only paths the site serves: the page, its stylesheet and its ES
+          # modules. Tests, docs and npm files are never published. A new file or
+          # folder the page needs is served only after it is added here, on
+          # purpose. Paths are relative to the repository root and keep that layout.
+          PUBLISHED_PATHS: |
+            index.html
+            styles.css
+            src
+        run: |
+          mkdir _site
+          while IFS= read -r path; do
+            [ -n "$path" ] || continue
+            cp -R --parents -- "$path" _site/
+          done <<< "$PUBLISHED_PATHS"
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5
