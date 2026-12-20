@@ -8,12 +8,13 @@
 
 const MAX_MONETARY_AMOUNT = 1_000_000_000;
 
-/** Limits for top-level numeric proposal fields. */
+/** Limits for top-level numeric proposal fields. `rnhLimit` is a fraction (0.2 = 20%). */
 export const PROPOSAL_LIMITS = Object.freeze({
   baseSalary: { min: 0, max: MAX_MONETARY_AMOUNT },
   salaryMonths: { min: 1, max: 14, integer: true },
   mealAllowanceDaily: { min: 0, max: MAX_MONETARY_AMOUNT },
   mealAllowanceMonths: { min: 0, max: 12, integer: true },
+  rnhLimit: { min: 0, max: 1 },
 });
 
 /** Limits for numeric additional-income fields. `amount` is a value or a percentage, depending on the mode. */
@@ -29,12 +30,6 @@ export const DEDUCTION_ITEM_LIMITS = Object.freeze({
   dependentAmount: { min: 0, max: MAX_MONETARY_AMOUNT },
   dependents: { min: 0, max: 20, integer: true },
   payments: { min: 1, max: 24, integer: true },
-});
-
-/** Limits for shared calculation settings, expressed as fractions (0.2 = 20%). */
-export const SETTINGS_LIMITS = Object.freeze({
-  rnhLimit: { min: 0, max: 1 },
-  socialSecurityRate: { min: 0, max: 1 },
 });
 
 const LIMITS_BY_KIND = Object.freeze({

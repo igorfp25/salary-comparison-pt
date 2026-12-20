@@ -18,9 +18,9 @@ const fixedTaxTable = {
     abatements: { a: 1, b: 1, c: 0, d: 0 },
   }],
 };
-const realTable = { irsTable: irsPt, rnhEnabled: false };
+const realTable = { irsTable: irsPt };
 // Isolates gross amounts from taxes so calculation modes can be checked directly.
-const grossOnly = { irsTable: noTaxTable, rnhEnabled: false, socialSecurityRate: 0 };
+const grossOnly = { irsTable: noTaxTable, socialSecurityRate: 0 };
 
 function proposal(overrides = {}) {
   return {
@@ -77,7 +77,6 @@ test("calculator applies income, meal allowance, deductions and statutory contri
     deductionItems: [{ label: "Insurance", calculationMode: "fixed", amount: 50, payments: 12 }],
   }, {
     irsTable: fixedTaxTable,
-    rnhEnabled: false,
     socialSecurityRate: 0.1,
     workingDaysPerMonth: 20,
   });
@@ -131,7 +130,7 @@ test("the RNH cap limits rates from the real table only when it is lower", () =>
 });
 
 test("calculateProposal uses the 2026 table by default", () => {
-  const result = calculateProposal(proposal({ baseSalary: 3000 }), { rnhEnabled: false });
+  const result = calculateProposal(proposal({ baseSalary: 3000 }));
 
   assert.equal(result.irsRate, 0.1334);
   assert.equal(result.annualGross, 42000);
@@ -184,7 +183,7 @@ test("meal allowance is split by the exemption limit of the selected payment met
 test("the taxable meal allowance is subject to IRS and Social Security, the exempt part is not", () => {
   const result = calculateProposal(
     proposal({ mealAllowanceDaily: 12, mealAllowancePaymentMethod: "cash" }),
-    { irsTable: fixedTaxTable, rnhEnabled: false, socialSecurityRate: 0.11 },
+    { irsTable: fixedTaxTable, socialSecurityRate: 0.11 },
   );
   const [, exempt, taxable] = result.lines;
 
@@ -243,6 +242,50 @@ test("the RNH cap is disabled by default", () => {
   const result = calculateProposal(proposal({ baseSalary: 10000 }));
 
   assert.equal(result.irsRate, 0.2793);
+  assert.equal(result.rnhEnabled, false);
+});
+
+test("a proposal's own RNH setting caps its IRS rate and is reported in the result", () => {
+  const result = calculateProposal(proposal({ baseSalary: 10000, rnhEnabled: true, rnhLimit: 0.2 }));
+
+  assert.equal(result.irsRate, 0.2);
+  assert.equal(result.rnhEnabled, true);
+  assert.equal(result.rnhLimit, 0.2);
+  assert.equal(result.annualTaxes, -28000);
+});
+
+test("RNH applies per proposal, so offers with and without it can be compared", () => {
+  const [withRnh, withoutRnh] = [true, false].map((rnhEnabled) => calculateProposal(
+    proposal({ baseSalary: 10000, rnhEnabled, rnhLimit: 0.2 }),
+  ));
+
+  assert.equal(withRnh.irsRate, 0.2);
+  assert.equal(withoutRnh.irsRate, 0.2793);
+  assert.ok(withRnh.annualNet > withoutRnh.annualNet);
+});
+
+test("only an explicit true enables RNH, and a missing limit falls back to the statutory 20%", () => {
+  assert.equal(calculateProposal(proposal({ baseSalary: 10000, rnhEnabled: "true", rnhLimit: 0.1 })).irsRate, 0.2793);
+
+  const withoutLimit = calculateProposal(proposal({ baseSalary: 10000, rnhEnabled: true }));
+  assert.equal(withoutLimit.irsRate, 0.2);
+  assert.equal(withoutLimit.rnhLimit, 0.2);
+});
+
+test("an RNH limit above the calculated rate leaves the rate unchanged", () => {
+  const result = calculateProposal(proposal({ baseSalary: 3000, rnhEnabled: true, rnhLimit: 0.2 }));
+
+  assert.equal(result.irsRate, 0.1334);
+});
+
+test("income and deduction lines carry the id of the item they come from", () => {
+  const result = calculateProposal(proposal({
+    baseSalary: 2000,
+    incomeItems: [{ id: "income-1", type: "carAllowance", calculationMode: "fixed", amount: 100, payments: 12 }],
+    deductionItems: [{ id: "deduction-1", calculationMode: "fixed", amount: 10, payments: 12 }],
+  }), grossOnly);
+
+  assert.deepEqual(result.lines.map((line) => line.itemId), [undefined, undefined, undefined, "income-1", "deduction-1"]);
 });
 
 test("result lines carry a kind and the user's label instead of display text", () => {

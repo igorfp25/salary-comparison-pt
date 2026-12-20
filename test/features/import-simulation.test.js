@@ -5,27 +5,23 @@ import { createIncomeItem, createProposal } from "../../src/domain/proposal.js";
 import { addProposals, replaceSimulation } from "../../src/features/import-simulation.js";
 
 function currentState() {
-  const proposal = createProposal("Current");
+  const proposal = { ...createProposal("Current"), rnhEnabled: true, rnhLimit: 0.2 };
   return {
-    rnhEnabled: true,
-    rnhLimit: 0.2,
     proposals: [proposal],
     selectedProposalId: proposal.id,
   };
 }
 
 function importedSimulation() {
-  const first = { ...createProposal("Imported A"), incomeItems: [createIncomeItem("annualBonus")] };
-  const second = createProposal("Imported B");
+  const first = { ...createProposal("Imported A"), incomeItems: [createIncomeItem("annualBonus")], rnhEnabled: false };
+  const second = { ...createProposal("Imported B"), rnhEnabled: true, rnhLimit: 0.3 };
   return {
-    rnhEnabled: false,
-    rnhLimit: 0.3,
     proposals: [first, second],
     selectedProposalId: second.id,
   };
 }
 
-test("replacing the simulation adopts the imported proposals, selection and assumptions", () => {
+test("replacing the simulation adopts the imported proposals and selection", () => {
   const state = currentState();
   const imported = importedSimulation();
 
@@ -33,11 +29,10 @@ test("replacing the simulation adopts the imported proposals, selection and assu
 
   assert.equal(state.proposals, imported.proposals);
   assert.equal(state.selectedProposalId, imported.selectedProposalId);
-  assert.equal(state.rnhEnabled, false);
-  assert.equal(state.rnhLimit, 0.3);
+  assert.deepEqual(Object.keys(state).sort(), ["proposals", "selectedProposalId"]);
 });
 
-test("adding proposals appends fresh copies, selects the first one and keeps current assumptions", () => {
+test("adding proposals appends fresh copies and selects the first one", () => {
   const state = currentState();
   const original = state.proposals[0];
   const imported = importedSimulation();
@@ -48,12 +43,21 @@ test("adding proposals appends fresh copies, selects the first one and keeps cur
   assert.equal(state.proposals[0], original);
   assert.deepEqual(state.proposals.slice(1).map((proposal) => proposal.name), ["Imported A", "Imported B"]);
   assert.equal(state.selectedProposalId, state.proposals[1].id);
-  assert.equal(state.rnhEnabled, true);
-  assert.equal(state.rnhLimit, 0.2);
 
   const importedIds = new Set(imported.proposals.flatMap((proposal) => [proposal.id, ...proposal.incomeItems.map((item) => item.id)]));
   const addedIds = state.proposals.slice(1).flatMap((proposal) => [proposal.id, ...proposal.incomeItems.map((item) => item.id)]);
   assert.ok(addedIds.every((id) => !importedIds.has(id)), "added proposals and items get new identifiers");
+});
+
+test("added proposals keep their own RNH settings and leave existing proposals unchanged", () => {
+  const state = currentState();
+
+  addProposals(state, importedSimulation().proposals);
+
+  assert.deepEqual(
+    state.proposals.map(({ rnhEnabled, rnhLimit }) => [rnhEnabled, rnhLimit]),
+    [[true, 0.2], [false, 0.2], [true, 0.3]],
+  );
 });
 
 test("adding the same file twice does not create duplicate identifiers", () => {

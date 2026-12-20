@@ -1,3 +1,5 @@
+import { rnhPt } from "../data/rnh-pt.js";
+
 // Lists the income types supported by the proposal editor.
 export const INCOME_TYPES = [
   "annualBonus",
@@ -23,7 +25,8 @@ const INCOME_DEFAULTS = {
 };
 
 /**
- * Creates an empty proposal with the standard Portuguese defaults (14 salary and 11 meal payments).
+ * Creates an empty proposal with the standard Portuguese defaults (14 salary and 11 meal payments)
+ * and the RNH cap turned off.
  *
  * @param {string} [name] - Display name; callers supply localised text.
  * @returns {object} A new proposal with a fresh UUID.
@@ -38,6 +41,10 @@ export function createProposal(name = "") {
     mealAllowanceDaily: 0,
     mealAllowanceMonths: 11,
     mealAllowancePaymentMethod: MEAL_ALLOWANCE_PAYMENT_METHODS[0],
+    // The RNH cap belongs to each proposal so offers with and without the regime can be compared.
+    // RNH is closed to new entrants, so most users should not have the cap applied by default.
+    rnhEnabled: false,
+    rnhLimit: rnhPt.irsRateLimit,
     incomeItems: [],
     deductionItems: [],
   };

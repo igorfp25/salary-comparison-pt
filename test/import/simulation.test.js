@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import { createEncryptedSimulationExport, createSimulationExport } from "../../src/export/simulation.js";
@@ -13,7 +14,6 @@ import {
   INCOME_ITEM_LIMITS,
   PROPOSAL_LIMITS,
 } from "../../src/domain/constraints.js";
-import { socialSecurityPt } from "../../src/data/social-security-pt.js";
 import { createDeductionItem, createIncomeItem, createProposal } from "../../src/domain/proposal.js";
 import {
   ENCRYPTED_SIMULATION_FILE_FORMAT,
@@ -34,16 +34,74 @@ async function assertRejected(payload, code, message) {
 }
 
 function makeFileText() {
-  const proposal = createProposal("Imported offer");
+  const proposal = { ...createProposal("Imported offer"), rnhEnabled: true, rnhLimit: 0.15 };
   const snapshot = createSimulationExport({
-    rnhEnabled: true,
-    rnhLimit: 0.2,
-    socialSecurityRate: 0.11,
     proposals: [proposal],
     selectedProposalId: proposal.id,
   });
   return { proposal, fileText: JSON.stringify(snapshot) };
 }
+
+// Removes the per-proposal RNH fields, which version 1 proposals did not have.
+function withoutRnhFields(proposal) {
+  const { rnhEnabled, rnhLimit, ...legacyProposal } = proposal;
+  return legacyProposal;
+}
+
+// Builds a version 1 export as earlier versions of the app wrote it: one RNH setting for the whole
+// simulation and the Social Security rate, with proposals that have no RNH fields of their own.
+function makeVersion1Payload({ rnhEnabled = true, rnhLimit = 0.15 } = {}) {
+  const proposals = [createProposal("First"), createProposal("Second")].map(withoutRnhFields);
+  return {
+    format: SIMULATION_FILE_FORMAT,
+    version: 1,
+    exportedAt: "2026-01-01T00:00:00.000Z",
+    simulation: {
+      rnhEnabled,
+      rnhLimit,
+      socialSecurityRate: 0.11,
+      proposals,
+      selectedProposalId: proposals[1].id,
+    },
+  };
+}
+
+// Files saved by the release before per-proposal RNH (file format version 1), written by that
+// release's own export code, so they cannot drift from what users actually have on disk the way
+// the payloads built above could. The encrypted file holds the same simulation.
+function readFixture(name) {
+  return readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8");
+}
+const FIXTURE_PASSWORD = "test-password";
+
+test("files saved by the previous release open with every proposal and item intact", async () => {
+  const savedFile = JSON.parse(readFixture("simulation-v1.json"));
+  const saved = savedFile.simulation;
+  // The fixture must stay a genuine version 1 file: one shared RNH setting, none per proposal.
+  assert.equal(savedFile.version, 1);
+  assert.equal(saved.rnhEnabled, true);
+  assert.ok(saved.proposals.every((proposal) => !Object.hasOwn(proposal, "rnhEnabled")));
+
+  const expectedProposals = saved.proposals.map((proposal) => ({ ...proposal, rnhEnabled: saved.rnhEnabled, rnhLimit: saved.rnhLimit }));
+  for (const [name, password] of [["simulation-v1.json", null], ["simulation-v1-encrypted.json", FIXTURE_PASSWORD]]) {
+    const simulation = await readSimulationFile(readFixture(name), password);
+    assert.deepEqual(simulation.proposals, expectedProposals, name);
+    assert.equal(simulation.selectedProposalId, saved.selectedProposalId, name);
+  }
+});
+
+test("a saved simulation keeps proposals with and without RNH apart", async () => {
+  const withRnh = { ...createProposal("With RNH"), rnhEnabled: true, rnhLimit: 0.2 };
+  const withoutRnh = { ...createProposal("Without RNH"), rnhEnabled: false, rnhLimit: 0.2 };
+  const fileText = JSON.stringify(createSimulationExport({ proposals: [withRnh, withoutRnh], selectedProposalId: withoutRnh.id }));
+
+  const simulation = await readSimulationFile(fileText);
+
+  assert.deepEqual(
+    simulation.proposals.map(({ name, rnhEnabled }) => [name, rnhEnabled]),
+    [["With RNH", true], ["Without RNH", false]],
+  );
+});
 
 test("valid simulation export files can be inspected and read", async () => {
   const { proposal, fileText } = makeFileText();
@@ -55,6 +113,14 @@ test("valid simulation export files can be inspected and read", async () => {
   assert.equal(simulation.proposals[0].mealAllowancePaymentMethod, "card");
 });
 
+test("each proposal's own RNH settings are imported", async () => {
+  const { fileText } = makeFileText();
+  const simulation = await readSimulationFile(fileText);
+
+  assert.equal(simulation.proposals[0].rnhEnabled, true);
+  assert.equal(simulation.proposals[0].rnhLimit, 0.15);
+});
+
 test("legacy proposals default to card meal allowance payment method", async () => {
   const { fileText } = makeFileText();
   const payload = JSON.parse(fileText);
@@ -62,6 +128,54 @@ test("legacy proposals default to card meal allowance payment method", async () 
 
   const simulation = await readSimulationFile(JSON.stringify(payload));
   assert.equal(simulation.proposals[0].mealAllowancePaymentMethod, "card");
+});
+
+test("version 1 files apply their shared RNH setting to every proposal", async () => {
+  const payload = makeVersion1Payload({ rnhEnabled: true, rnhLimit: 0.15 });
+
+  const simulation = await readSimulationFile(JSON.stringify(payload));
+
+  assert.equal(simulation.proposals.length, 2);
+  for (const proposal of simulation.proposals) {
+    assert.equal(proposal.rnhEnabled, true);
+    assert.equal(proposal.rnhLimit, 0.15);
+  }
+  assert.equal(simulation.selectedProposalId, payload.simulation.selectedProposalId);
+  assert.deepEqual(Object.keys(simulation).sort(), ["proposals", "selectedProposalId"]);
+});
+
+test("version 1 files keep RNH off when their shared setting was off", async () => {
+  const simulation = await readSimulationFile(JSON.stringify(makeVersion1Payload({ rnhEnabled: false, rnhLimit: 0.2 })));
+
+  assert.deepEqual(simulation.proposals.map((proposal) => proposal.rnhEnabled), [false, false]);
+});
+
+test("version 1 files must carry valid shared settings", async () => {
+  const mutations = {
+    rnhLimitAboveOne: (simulation) => { simulation.rnhLimit = 1.5; },
+    rnhLimitMissing: (simulation) => { delete simulation.rnhLimit; },
+    rnhEnabledNotBoolean: (simulation) => { simulation.rnhEnabled = "yes"; },
+    socialSecurityRateMissing: (simulation) => { delete simulation.socialSecurityRate; },
+    socialSecurityRateAboveOne: (simulation) => { simulation.socialSecurityRate = 2; },
+    proposalsNotAnArray: (simulation) => { simulation.proposals = {}; },
+    proposalNotAnObject: (simulation) => { simulation.proposals.push(null); },
+  };
+
+  for (const [name, mutate] of Object.entries(mutations)) {
+    const payload = makeVersion1Payload();
+    mutate(payload.simulation);
+    await assertRejected(payload, "invalidData", name);
+  }
+});
+
+test("encrypted version 1 files are upgraded after decryption", async () => {
+  const encrypted = await createEncryptedSimulationExport(makeVersion1Payload({ rnhEnabled: true, rnhLimit: 0.2 }), "test-password");
+  // Earlier versions of the app also wrote version 1 on the encrypted envelope.
+  encrypted.version = 1;
+
+  const simulation = await readSimulationFile(JSON.stringify(encrypted), "test-password");
+
+  assert.deepEqual(simulation.proposals.map((proposal) => proposal.rnhEnabled), [true, true]);
 });
 
 test("encrypted files are recognized and password requirements are validated", async () => {
@@ -99,9 +213,11 @@ test("malformed JSON, unsupported versions, invalid values and duplicate IDs are
   assert.throws(() => inspectSimulationFile("{"), { code: "invalidJson" });
   assert.throws(() => inspectSimulationFile(JSON.stringify({ format: "unknown" })), { code: "unsupportedFile" });
 
-  const badVersion = structuredClone(base);
-  badVersion.version += 1;
-  await assert.rejects(readSimulationFile(JSON.stringify(badVersion)), { code: "unsupportedFile" });
+  for (const version of [base.version + 1, 0, "2", undefined]) {
+    const badVersion = structuredClone(base);
+    badVersion.version = version;
+    await assert.rejects(readSimulationFile(JSON.stringify(badVersion)), { code: "unsupportedFile" }, `version ${version}`);
+  }
 
   const badAmount = structuredClone(base);
   badAmount.simulation.proposals[0].baseSalary = -1;
@@ -170,6 +286,10 @@ test("values outside the shared input limits are rejected", async () => {
     salaryMonthsFraction: (proposal) => { proposal.salaryMonths = 12.5; },
     baseSalaryTooLarge: (proposal) => { proposal.baseSalary = PROPOSAL_LIMITS.baseSalary.max + 1; },
     mealMonthsTooMany: (proposal) => { proposal.mealAllowanceMonths = 13; },
+    rnhLimitAboveOne: (proposal) => { proposal.rnhLimit = 1.5; },
+    rnhLimitMissing: (proposal) => { delete proposal.rnhLimit; },
+    rnhEnabledMissing: (proposal) => { delete proposal.rnhEnabled; },
+    rnhEnabledNotBoolean: (proposal) => { proposal.rnhEnabled = 1; },
     incomePaymentsTooMany: (proposal) => { proposal.incomeItems[0].payments = 25; },
     incomeAmountNegative: (proposal) => { proposal.incomeItems[0].amount = -1; },
     familyMembersZero: (proposal) => { proposal.incomeItems[0].familyMembers = 0; },
@@ -182,10 +302,6 @@ test("values outside the shared input limits are rejected", async () => {
     mutate(payload.simulation.proposals[0]);
     await assertRejected(payload, "invalidData", name);
   }
-
-  const badRnhLimit = makePayloadWithItems();
-  badRnhLimit.simulation.rnhLimit = 1.5;
-  await assertRejected(badRnhLimit, "invalidData", "rnhLimit above 100%");
 });
 
 test("unknown income types and calculation modes are rejected", async () => {
@@ -248,26 +364,28 @@ test("tampered encryption metadata or ciphertext is rejected", async () => {
   await assert.rejects(readSimulationFile(JSON.stringify(flipped), "test-password"), { code: "invalidPasswordOrFile" });
 });
 
-test("plain exports carry the expected file contract", () => {
+test("plain exports carry the version 2 file contract, with RNH settings inside each proposal", () => {
   const { fileText } = makeFileText();
   const payload = JSON.parse(fileText);
 
   assert.equal(payload.format, SIMULATION_FILE_FORMAT);
-  assert.equal(payload.version, 1);
+  assert.equal(payload.version, 2);
   assert.equal(typeof payload.exportedAt, "string");
+  assert.deepEqual(Object.keys(payload.simulation).sort(), ["proposals", "selectedProposalId"]);
+  assert.equal(payload.simulation.proposals[0].rnhEnabled, true);
+  assert.equal(payload.simulation.proposals[0].rnhLimit, 0.15);
 });
 
-test("exports always carry the statutory Social Security rate, which imports do not return", async () => {
-  const proposal = createProposal("Offer");
-  const snapshot = createSimulationExport({
-    rnhEnabled: false,
-    rnhLimit: 0.2,
-    proposals: [proposal],
-    selectedProposalId: proposal.id,
-  });
+test("the statutory Social Security rate is neither exported nor taken from imported files", async () => {
+  const { fileText } = makeFileText();
+  const payload = JSON.parse(fileText);
+  assert.equal(Object.hasOwn(payload.simulation, "socialSecurityRate"), false);
 
-  assert.equal(snapshot.simulation.socialSecurityRate, socialSecurityPt.employeeRate);
-  const imported = await readSimulationFile(JSON.stringify(snapshot));
+  // A current file that carries the field anyway imports without it.
+  payload.simulation.socialSecurityRate = 0.5;
+  const imported = await readSimulationFile(JSON.stringify(payload));
   assert.equal(Object.hasOwn(imported, "socialSecurityRate"), false);
-  assert.equal(imported.rnhEnabled, false);
+
+  const legacy = await readSimulationFile(JSON.stringify(makeVersion1Payload()));
+  assert.equal(Object.hasOwn(legacy, "socialSecurityRate"), false);
 });

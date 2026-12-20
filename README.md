@@ -32,7 +32,7 @@ Este repositório foi pensado para GitHub Pages:
 - `src/calculator.js`: regras de cálculo reutilizáveis.
 - `src/data/`: tabelas versionadas de IRS, subsídio de alimentação e Segurança Social.
 - `src/domain/`: modelos de propostas, rendimentos e descontos, e limites dos campos numéricos.
-- `src/ui/`: renderização da interface (cartão de inputs, resultados, diálogos).
+- `src/ui/`: renderização da interface (separadores das propostas, editor, resultados, diálogos).
 - `src/features/`, `src/import/`, `src/export/`, `src/simulation/`: importação e exportação de simulações, incluindo a cifra local.
 - `src/i18n/pt.js`: todos os textos da interface em português, preparados para futuras traduções.
 - `docs/architecture.md`: arquitetura proposta e evolução do produto.
@@ -45,13 +45,14 @@ Os valores digitados ficam apenas no estado temporário da página, em memória,
 
 Pode guardar todas as propostas visíveis num ficheiro JSON local. A aplicação mostra um aviso de dados sensíveis antes da exportação e pode proteger o ficheiro com uma palavra-passe que não é guardada.
 
-Também pode importar uma exportação JSON e escolher entre substituir a simulação atual (com confirmação) ou adicionar as propostas importadas. Os ficheiros protegidos pedem a palavra-passe usada na exportação.
+Também pode importar uma exportação JSON e escolher entre substituir a simulação atual (com confirmação) ou adicionar as propostas importadas. Os ficheiros protegidos pedem a palavra-passe usada na exportação. Os ficheiros guardados por versões anteriores continuam a ser aceites: a configuração de RNH que tinham é aplicada a todas as propostas do ficheiro.
 
 ## Nota fiscal
 
 Os cálculos são uma simulação baseada nas premissas configuradas e na tabela de IRS versionada no projeto. O objetivo é comparar o rendimento líquido anual de diferentes propostas:
 
 - O IRS é estimado com as tabelas oficiais de retenção na fonte (casado, único titular, sem dependentes), aplicadas ao rendimento anual repartido por 14 pagamentos. Assim, propostas com o mesmo rendimento anual têm a mesma taxa, independentemente de pagarem 12 ou 14 salários.
+- O limite de IRS do RNH (desligado por defeito) é definido em cada proposta, para poder comparar propostas com e sem RNH. A taxa de Segurança Social (11%) é igual para todas.
 - Não inclui deduções nem o acerto anual da declaração de IRS.
 - Os valores mensais são médias (total anual ÷ 12) para comparação, não o valor recebido em cada mês.
 
