@@ -1,52 +1,52 @@
-# Privacidade
+# Privacy
 
-Este projeto foi desenhado para poder ser publicado como repositório público e hospedado no GitHub Pages sem expor dados salariais digitados por utilizadores.
+This project is designed so that it can be published as a public repository and hosted on GitHub Pages without exposing the salary data users enter.
 
-## O que a aplicação não faz
+## What the app does not do
 
-- Não tem backend.
-- Não tem base de dados.
-- Não exige autenticação.
-- Não usa cookies.
-- Não usa `localStorage`.
-- Não usa `sessionStorage`.
-- Não envia dados por `fetch`, `XMLHttpRequest` ou `sendBeacon`.
-- Não inclui ferramentas de analytics.
+- It has no backend.
+- It has no database.
+- It requires no authentication.
+- It uses no cookies.
+- It does not use `localStorage`.
+- It does not use `sessionStorage`.
+- It sends no data through `fetch`, `XMLHttpRequest` or `sendBeacon`.
+- It includes no analytics tools.
 
-Estas garantias são também impostas pelo navegador: o `index.html` declara uma Content Security Policy com `connect-src 'none'`, que bloqueia qualquer pedido de rede feito pela página, e só permite scripts, estilos e imagens da própria origem.
+The browser also enforces these guarantees: `index.html` declares a Content Security Policy with `connect-src 'none'`, which blocks every network request made by the page, and only allows scripts, styles and images from the page's own origin.
 
-## Onde os dados ficam
+## Where the data stays
 
-Os valores introduzidos no formulário ficam apenas em memória, no estado JavaScript da página aberta no navegador. Ao recarregar ou fechar o separador, esses valores desaparecem.
+The values entered in the form stay only in memory, in the JavaScript state of the page open in the browser. When the tab is reloaded or closed, those values are gone.
 
-O utilizador pode, por iniciativa própria, exportar todas as simulações visíveis para um ficheiro JSON descarregado pelo navegador. Esse ficheiro pode conter dados salariais sensíveis; a aplicação mostra este aviso antes de o criar e não recebe nem guarda uma cópia. A exportação também pode ser protegida com uma palavra-passe, que nunca é guardada pela aplicação.
+Users can, on their own initiative, export all visible simulations to a JSON file that the browser downloads. That file can contain sensitive salary data; the app warns about this before creating it and neither receives nor keeps a copy. The export can also be protected with a password, which the app never stores.
 
-O utilizador também pode importar um ficheiro JSON escolhido no seu dispositivo. O ficheiro é lido e validado apenas no navegador, sem ser enviado ou guardado pela aplicação. A substituição da simulação em memória requer confirmação explícita.
+Users can also import a JSON file chosen from their device. The file is read and validated only in the browser, and the app neither sends nor stores it. Replacing the simulation in memory requires explicit confirmation.
 
-## O que fica público
+## What becomes public
 
-Num repositório público, ficam públicos:
+In a public repository, the following are public:
 
-- o código fonte;
-- as regras de cálculo implementadas;
-- as tabelas fiscais versionadas;
-- exemplos iniciais incluídos no código.
+- the source code;
+- the calculation rules it implements;
+- the versioned tax tables;
+- the starting examples included in the code.
 
-Não ficam públicos os valores que cada utilizador digitar na página, desde que a aplicação continue sem mecanismos de armazenamento ou envio de dados.
+The values each user enters in the page do not become public, as long as the app still has no way of storing or sending data.
 
-## Atenção ao GitHub Pages
+## A note on GitHub Pages
 
-O GitHub Pages hospeda os arquivos estáticos e pode registrar metadados técnicos de acesso, como endereço IP do visitante, por motivos operacionais e de segurança da própria plataforma. Isso é independente desta aplicação.
+GitHub Pages hosts the static files and may log technical access metadata, such as the visitor's IP address, for the platform's own operational and security purposes. This is independent of this app.
 
-## Checklist antes de publicar
+## Checklist before publishing
 
-Antes de fazer deploy, verificar que o código continua sem:
+Before deploying, check that the code still has none of the following:
 
 - `localStorage`;
 - `sessionStorage`;
 - `document.cookie`;
-- chamadas `fetch`;
-- chamadas `XMLHttpRequest`;
-- chamadas `navigator.sendBeacon`;
-- scripts externos de analytics;
-- alterações à Content Security Policy do `index.html` que permitam ligações de rede ou origens externas.
+- `fetch` calls;
+- `XMLHttpRequest` calls;
+- `navigator.sendBeacon` calls;
+- external analytics scripts;
+- changes to the Content Security Policy in `index.html` that allow network connections or external origins.
