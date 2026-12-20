@@ -3,6 +3,8 @@ name: Validate
 on:
   push:
   pull_request:
+  # Lets deploy-pages.yml run these same checks before every deployment.
+  workflow_call:
 
 permissions:
   contents: read
