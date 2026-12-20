@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
+import { calculateProposal } from "../../src/calculator.js";
+import { irsPt } from "../../src/data/irs-pt-brackets.js";
 import { createEncryptedSimulationExport, createSimulationExport } from "../../src/export/simulation.js";
 import {
   inspectSimulationFile,
@@ -11,6 +13,7 @@ import {
 import {
   clampToLimit,
   DEDUCTION_ITEM_LIMITS,
+  getProposalLimits,
   INCOME_ITEM_LIMITS,
   PROPOSAL_LIMITS,
 } from "../../src/domain/constraints.js";
@@ -33,8 +36,9 @@ async function assertRejected(payload, code, message) {
   await assert.rejects(readSimulationFile(JSON.stringify(payload)), { code }, message);
 }
 
+// The proposal uses settings other than the defaults, so a value lost on the way cannot go unnoticed.
 function makeFileText() {
-  const proposal = { ...createProposal("Imported offer"), rnhEnabled: true, rnhLimit: 0.15 };
+  const proposal = { ...createProposal("Imported offer"), irsTableId: "II", irsDependents: 2, rnhEnabled: true, rnhLimit: 0.15 };
   const snapshot = createSimulationExport({
     proposals: [proposal],
     selectedProposalId: proposal.id,
@@ -42,16 +46,34 @@ function makeFileText() {
   return { proposal, fileText: JSON.stringify(snapshot) };
 }
 
-// Removes the per-proposal RNH fields, which version 1 proposals did not have.
-function withoutRnhFields(proposal) {
-  const { rnhEnabled, rnhLimit, ...legacyProposal } = proposal;
+// Removes the withholding table and dependants, which version 2 proposals did not have.
+function asVersion2Proposal(proposal) {
+  const { irsTableId, irsDependents, ...legacyProposal } = proposal;
   return legacyProposal;
+}
+
+// Also removes the per-proposal RNH fields, which version 1 proposals did not have either.
+function asVersion1Proposal(proposal) {
+  const { rnhEnabled, rnhLimit, ...legacyProposal } = asVersion2Proposal(proposal);
+  return legacyProposal;
+}
+
+// Builds a version 2 export as earlier versions of the app wrote it: RNH settings in each proposal,
+// but no withholding table, because the app always used Tabela III without dependants.
+function makeVersion2Payload() {
+  const proposals = [createProposal("First"), { ...createProposal("Second"), rnhEnabled: true }].map(asVersion2Proposal);
+  return {
+    format: SIMULATION_FILE_FORMAT,
+    version: 2,
+    exportedAt: "2026-06-01T00:00:00.000Z",
+    simulation: { proposals, selectedProposalId: proposals[0].id },
+  };
 }
 
 // Builds a version 1 export as earlier versions of the app wrote it: one RNH setting for the whole
 // simulation and the Social Security rate, with proposals that have no RNH fields of their own.
 function makeVersion1Payload({ rnhEnabled = true, rnhLimit = 0.15 } = {}) {
-  const proposals = [createProposal("First"), createProposal("Second")].map(withoutRnhFields);
+  const proposals = [createProposal("First"), createProposal("Second")].map(asVersion1Proposal);
   return {
     format: SIMULATION_FILE_FORMAT,
     version: 1,
@@ -66,15 +88,16 @@ function makeVersion1Payload({ rnhEnabled = true, rnhLimit = 0.15 } = {}) {
   };
 }
 
-// Files saved by the release before per-proposal RNH (file format version 1), written by that
-// release's own export code, so they cannot drift from what users actually have on disk the way
-// the payloads built above could. The encrypted file holds the same simulation.
+// Files saved by earlier releases, written by each release's own export code, so they cannot drift
+// from what users actually have on disk the way the payloads built above could: version 1, from
+// before per-proposal RNH (the encrypted file holds the same simulation), and version 2, from before
+// selectable withholding tables.
 function readFixture(name) {
   return readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8");
 }
 const FIXTURE_PASSWORD = "test-password";
 
-test("files saved by the previous release open with every proposal and item intact", async () => {
+test("version 1 files open with every proposal and item intact", async () => {
   const savedFile = JSON.parse(readFixture("simulation-v1.json"));
   const saved = savedFile.simulation;
   // The fixture must stay a genuine version 1 file: one shared RNH setting, none per proposal.
@@ -82,12 +105,65 @@ test("files saved by the previous release open with every proposal and item inta
   assert.equal(saved.rnhEnabled, true);
   assert.ok(saved.proposals.every((proposal) => !Object.hasOwn(proposal, "rnhEnabled")));
 
-  const expectedProposals = saved.proposals.map((proposal) => ({ ...proposal, rnhEnabled: saved.rnhEnabled, rnhLimit: saved.rnhLimit }));
+  const expectedProposals = saved.proposals.map((proposal) => ({
+    ...proposal,
+    rnhEnabled: saved.rnhEnabled,
+    rnhLimit: saved.rnhLimit,
+    irsTableId: "III",
+    irsDependents: 0,
+  }));
   for (const [name, password] of [["simulation-v1.json", null], ["simulation-v1-encrypted.json", FIXTURE_PASSWORD]]) {
     const simulation = await readSimulationFile(readFixture(name), password);
     assert.deepEqual(simulation.proposals, expectedProposals, name);
     assert.equal(simulation.selectedProposalId, saved.selectedProposalId, name);
   }
+});
+
+test("version 2 files open intact, with Tabela III and the results they were saved with", async () => {
+  const savedFile = JSON.parse(readFixture("simulation-v2.json"));
+  // The fixture must stay a genuine version 2 file: RNH settings per proposal, no withholding table.
+  assert.equal(savedFile.version, 2);
+  assert.ok(savedFile.simulation.proposals.every((proposal) => Object.hasOwn(proposal, "rnhEnabled") && !Object.hasOwn(proposal, "irsTableId")));
+
+  const simulation = await readSimulationFile(readFixture("simulation-v2.json"));
+
+  assert.deepEqual(
+    simulation.proposals,
+    savedFile.simulation.proposals.map((proposal) => ({ ...proposal, irsTableId: "III", irsDependents: 0 })),
+  );
+  assert.equal(simulation.selectedProposalId, savedFile.simulation.selectedProposalId);
+  // The results the release that saved the file showed for it.
+  assert.deepEqual(
+    simulation.proposals.map(calculateProposal).map(({ irsRate, annualTaxes, annualNet }) => ({ irsRate, annualTaxes, annualNet })),
+    [
+      { irsRate: 0.1968, annualTaxes: -14364.37, annualNet: 51934.76 },
+      { irsRate: 0.087, annualTaxes: -2436, annualNet: 24420 },
+    ],
+  );
+});
+
+test("version 1 and 2 files get Tabela III without dependants, which those versions always used", async () => {
+  for (const payload of [makeVersion1Payload(), makeVersion2Payload()]) {
+    const simulation = await readSimulationFile(JSON.stringify(payload));
+    assert.deepEqual(
+      simulation.proposals.map(({ irsTableId, irsDependents }) => ({ irsTableId, irsDependents })),
+      [{ irsTableId: "III", irsDependents: 0 }, { irsTableId: "III", irsDependents: 0 }],
+      `version ${payload.version}`,
+    );
+  }
+
+  // Version 2 never wrote a table, so one found in such a file does not change the results either.
+  const tampered = makeVersion2Payload();
+  Object.assign(tampered.simulation.proposals[0], { irsTableId: "I", irsDependents: 3 });
+  const simulation = await readSimulationFile(JSON.stringify(tampered));
+  assert.equal(simulation.proposals[0].irsTableId, "III");
+  assert.equal(simulation.proposals[0].irsDependents, 0);
+});
+
+test("version 2 files keep each proposal's own RNH setting", async () => {
+  const simulation = await readSimulationFile(JSON.stringify(makeVersion2Payload()));
+
+  assert.deepEqual(simulation.proposals.map((proposal) => proposal.rnhEnabled), [false, true]);
 });
 
 test("a saved simulation keeps proposals with and without RNH apart", async () => {
@@ -113,12 +189,30 @@ test("valid simulation export files can be inspected and read", async () => {
   assert.equal(simulation.proposals[0].mealAllowancePaymentMethod, "card");
 });
 
-test("each proposal's own RNH settings are imported", async () => {
+test("each proposal's own withholding table, dependants and RNH settings are imported", async () => {
   const { fileText } = makeFileText();
   const simulation = await readSimulationFile(fileText);
 
+  assert.equal(simulation.proposals[0].irsTableId, "II");
+  assert.equal(simulation.proposals[0].irsDependents, 2);
   assert.equal(simulation.proposals[0].rnhEnabled, true);
   assert.equal(simulation.proposals[0].rnhLimit, 0.15);
+});
+
+test("a saved simulation keeps each proposal's withholding table and dependants apart", async () => {
+  const proposals = [
+    { ...createProposal("Single"), irsTableId: "I", irsDependents: 0 },
+    { ...createProposal("Married"), irsTableId: "III", irsDependents: 3 },
+    { ...createProposal("Disability"), irsTableId: "IV", irsDependents: 0 },
+  ];
+  const fileText = JSON.stringify(createSimulationExport({ proposals, selectedProposalId: proposals[1].id }));
+
+  const simulation = await readSimulationFile(fileText);
+
+  assert.deepEqual(
+    simulation.proposals.map(({ irsTableId, irsDependents }) => [irsTableId, irsDependents]),
+    [["I", 0], ["III", 3], ["IV", 0]],
+  );
 });
 
 test("legacy proposals default to card meal allowance payment method", async () => {
@@ -176,6 +270,7 @@ test("encrypted version 1 files are upgraded after decryption", async () => {
   const simulation = await readSimulationFile(JSON.stringify(encrypted), "test-password");
 
   assert.deepEqual(simulation.proposals.map((proposal) => proposal.rnhEnabled), [true, true]);
+  assert.deepEqual(simulation.proposals.map((proposal) => proposal.irsTableId), ["III", "III"]);
 });
 
 test("encrypted files are recognized and password requirements are validated", async () => {
@@ -213,7 +308,7 @@ test("malformed JSON, unsupported versions, invalid values and duplicate IDs are
   assert.throws(() => inspectSimulationFile("{"), { code: "invalidJson" });
   assert.throws(() => inspectSimulationFile(JSON.stringify({ format: "unknown" })), { code: "unsupportedFile" });
 
-  for (const version of [base.version + 1, 0, "2", undefined]) {
+  for (const version of [base.version + 1, 0, String(base.version), undefined]) {
     const badVersion = structuredClone(base);
     badVersion.version = version;
     await assert.rejects(readSimulationFile(JSON.stringify(badVersion)), { code: "unsupportedFile" }, `version ${version}`);
@@ -295,6 +390,18 @@ test("values outside the shared input limits are rejected", async () => {
     familyMembersZero: (proposal) => { proposal.incomeItems[0].familyMembers = 0; },
     deductionDependentsTooMany: (proposal) => { proposal.deductionItems[0].dependents = 21; },
     deductionAmountMissing: (proposal) => { delete proposal.deductionItems[0].amount; },
+    irsTableIdUnknown: (proposal) => { proposal.irsTableId = "XIV"; },
+    irsTableIdLowercase: (proposal) => { proposal.irsTableId = "ii"; },
+    irsTableIdMissing: (proposal) => { delete proposal.irsTableId; },
+    irsTableIdNotString: (proposal) => { proposal.irsTableId = 2; },
+    irsDependentsMissing: (proposal) => { delete proposal.irsDependents; },
+    irsDependentsNotNumber: (proposal) => { proposal.irsDependents = "2"; },
+    irsDependentsFraction: (proposal) => { proposal.irsDependents = 1.5; },
+    irsDependentsTooMany: (proposal) => { proposal.irsDependents = PROPOSAL_LIMITS.irsDependents.max + 1; },
+    // Combinations the editor cannot produce: tables "com um ou mais dependentes" without any, and
+    // the table "sem dependentes" with some.
+    irsDependentsBelowTableMinimum: (proposal) => { Object.assign(proposal, { irsTableId: "II", irsDependents: 0 }); },
+    irsDependentsAboveTableMaximum: (proposal) => { Object.assign(proposal, { irsTableId: "IV", irsDependents: 1 }); },
   };
 
   for (const [name, mutate] of Object.entries(mutations)) {
@@ -319,20 +426,23 @@ test("unknown income types and calculation modes are rejected", async () => {
 });
 
 test("any value the editor can produce is accepted on import", async () => {
-  // The editor clamps raw input with the shared limits; extreme raw values must still round-trip.
+  // The editor clamps raw input with the shared limits, narrowed to the dependants the proposal's
+  // withholding table accepts; extreme raw values must still round-trip with every table.
   const extremes = ["", "-1", "1e15", "7.4"];
 
-  for (const raw of extremes) {
-    const payload = makePayloadWithItems();
-    const proposal = payload.simulation.proposals[0];
-    const clampAll = (target, limits) => {
-      for (const [field, limit] of Object.entries(limits)) target[field] = clampToLimit(raw, limit);
-    };
-    clampAll(proposal, PROPOSAL_LIMITS);
-    clampAll(proposal.incomeItems[0], INCOME_ITEM_LIMITS);
-    clampAll(proposal.deductionItems[0], DEDUCTION_ITEM_LIMITS);
+  for (const { id: irsTableId } of irsPt.tables) {
+    for (const raw of extremes) {
+      const payload = makePayloadWithItems();
+      const proposal = Object.assign(payload.simulation.proposals[0], { irsTableId });
+      const clampAll = (target, limits) => {
+        for (const [field, limit] of Object.entries(limits)) target[field] = clampToLimit(raw, limit);
+      };
+      clampAll(proposal, getProposalLimits(proposal));
+      clampAll(proposal.incomeItems[0], INCOME_ITEM_LIMITS);
+      clampAll(proposal.deductionItems[0], DEDUCTION_ITEM_LIMITS);
 
-    await assert.doesNotReject(readSimulationFile(JSON.stringify(payload)), `raw input ${JSON.stringify(raw)}`);
+      await assert.doesNotReject(readSimulationFile(JSON.stringify(payload)), `table ${irsTableId}, raw input ${JSON.stringify(raw)}`);
+    }
   }
 });
 
@@ -364,14 +474,16 @@ test("tampered encryption metadata or ciphertext is rejected", async () => {
   await assert.rejects(readSimulationFile(JSON.stringify(flipped), "test-password"), { code: "invalidPasswordOrFile" });
 });
 
-test("plain exports carry the version 2 file contract, with RNH settings inside each proposal", () => {
+test("plain exports carry the version 3 file contract, with the tax settings inside each proposal", () => {
   const { fileText } = makeFileText();
   const payload = JSON.parse(fileText);
 
   assert.equal(payload.format, SIMULATION_FILE_FORMAT);
-  assert.equal(payload.version, 2);
+  assert.equal(payload.version, 3);
   assert.equal(typeof payload.exportedAt, "string");
   assert.deepEqual(Object.keys(payload.simulation).sort(), ["proposals", "selectedProposalId"]);
+  assert.equal(payload.simulation.proposals[0].irsTableId, "II");
+  assert.equal(payload.simulation.proposals[0].irsDependents, 2);
   assert.equal(payload.simulation.proposals[0].rnhEnabled, true);
   assert.equal(payload.simulation.proposals[0].rnhLimit, 0.15);
 });

@@ -30,6 +30,8 @@ function summaryResult(overrides = {}) {
     annualGross: 42000,
     averageMonthlyNet: 2500,
     irsRate: 0.2,
+    irsTableId: "I",
+    irsDependents: 0,
     rnhEnabled: false,
     rnhLimit: 0.2,
     ...overrides,
@@ -271,4 +273,29 @@ test("detail lines use translated labels and escape user descriptions", () => {
 
   assert.ok(html.includes(pt.results.lines.baseSalary));
   assert.match(html, /&lt;b&gt;Seguro&lt;\/b&gt;/);
+});
+
+test("summary cards name the withholding table and dependants behind their IRS rate, as briefly as possible", () => {
+  const html = renderSummary([
+    summaryResult({ id: "a", irsTableId: "I", irsDependents: 0 }),
+    summaryResult({ id: "b", irsTableId: "II", irsDependents: 1 }),
+    summaryResult({ id: "c", irsTableId: "III", irsDependents: 2 }),
+  ]);
+  const [withoutDependants, withOne, withTwo] = summaryCards(html);
+
+  assert.match(withoutDependants, /class="result-badge is-irs-table" title="Tabela I - Não casado sem dependentes ou casado dois titulares">Tabela I</);
+  assert.match(withOne, /title="Tabela II - Não casado com um ou mais dependentes · 1 dependente">Tabela II · 1 dep\.</);
+  assert.match(withTwo, /title="Tabela III - Casado, único titular · 2 dependentes">Tabela III · 2 dep\.</);
+});
+
+test("the withholding table badge comes before the RNH badge", () => {
+  const [card] = summaryCards(renderSummary([summaryResult({ rnhEnabled: true })]));
+
+  assert.ok(card.indexOf("is-irs-table") < card.indexOf("is-rnh"));
+});
+
+test("results without a known withholding table show no table badge", () => {
+  const [card] = summaryCards(renderSummary([summaryResult({ irsTableId: "XIV" })]));
+
+  assert.doesNotMatch(card, /is-irs-table/);
 });

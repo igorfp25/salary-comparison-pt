@@ -1,5 +1,11 @@
 import { calculateProposal } from "./calculator.js";
-import { cloneProposal, createDeductionItem, createIncomeItem, createProposal } from "./domain/proposal.js";
+import {
+  cloneProposal,
+  createDeductionItem,
+  createIncomeItem,
+  createProposal,
+  irsProfileForTable,
+} from "./domain/proposal.js";
 import { initialiseSimulationExport } from "./features/export-simulation.js";
 import { initialiseSimulationImport } from "./features/import-simulation.js";
 import { formatMessage } from "./i18n/format-message.js";
@@ -8,6 +14,7 @@ import { initialiseCollapsiblePanel } from "./ui/collapsible-panel.js";
 import { renderPreservingFocus } from "./ui/focus.js";
 import { controlDisplayValue, readControlValue } from "./ui/form-values.js";
 import { renderInputCard, updateItemTotals } from "./ui/input-card.js";
+import { createIrsTableDialog } from "./ui/irs-table-dialog.js";
 import {
   createDetailPreferences,
   initialiseDetailedResultControls,
@@ -21,8 +28,8 @@ const currentProposal = { ...createProposal(pt.examples.current), baseSalary: 15
 const newProposal = { ...createProposal(pt.examples.newOffer), baseSalary: 2000 };
 
 // The complete application state remains in memory and is never persisted automatically.
-// Each proposal carries its own RNH setting; the statutory Social Security rate is read from
-// src/data by the calculator rather than stored here.
+// Each proposal carries its own withholding table, dependants and RNH setting; the statutory
+// Social Security rate is read from src/data by the calculator rather than stored here.
 const state = {
   proposals: [currentProposal, newProposal],
   selectedProposalId: currentProposal.id,
@@ -44,6 +51,7 @@ const summaryResults = document.querySelector("#summary-results");
 const detailedResults = document.querySelector("#detailed-results");
 const duplicateProposalButton = document.querySelector("#duplicate-proposal");
 const removeProposalButton = document.querySelector("#remove-proposal");
+const irsTableDialog = createIrsTableDialog(document.querySelector("#irs-table-dialog"), pt.irsTableDetails);
 
 initialiseDetailedResultControls(detailedResults, detailPreferences);
 
@@ -108,17 +116,21 @@ form.addEventListener("change", (event) => {
   if (!target.name) return;
   if (target.type === "number") {
     // Typing is never interrupted; once the field is committed it shows the value actually used.
-    target.value = controlDisplayValue(target, readControlValue(target));
+    target.value = controlDisplayValue(target, readControlValue(target, selectedProposal()));
     return;
   }
   if (isTypedField(target)) return;
 
   // Selects, checkboxes and radio buttons can change which fields the editor shows, so the whole
   // view re-renders. Changing the income type resets its type-specific defaults but keeps its
-  // identity and label.
+  // identity and label. Changing the withholding table keeps the dependants only when the new
+  // table accepts that number.
   const row = target.closest("[data-kind]");
   if (row?.dataset.kind === "income" && target.name === "type") {
     replaceIncomeType(row.dataset.id, target.value);
+  } else if (!row && target.name === "irsTableId") {
+    const proposal = selectedProposal();
+    Object.assign(proposal, irsProfileForTable(target.value, proposal.irsDependents));
   } else {
     updateProposalField(target);
   }
@@ -151,6 +163,10 @@ form.addEventListener("click", (event) => {
     case "remove-deduction":
       proposal.deductionItems = proposal.deductionItems.filter((item) => item.id !== row.dataset.id);
       break;
+    case "show-irs-table":
+      // Only opens the details; nothing changes, so the editor is not re-rendered.
+      irsTableDialog.open(proposal);
+      return;
     default:
       return;
   }
@@ -177,7 +193,7 @@ function isTypedField(target) {
 function updateProposalField(target) {
   const proposal = selectedProposal();
   const row = target.closest("[data-kind]");
-  const value = readControlValue(target);
+  const value = readControlValue(target, proposal);
 
   if (!row) {
     proposal[target.name] = value;

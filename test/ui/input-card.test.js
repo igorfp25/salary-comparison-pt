@@ -2,10 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { calculateProposal } from "../../src/calculator.js";
+import { irsPt } from "../../src/data/irs-pt-brackets.js";
 import { PROPOSAL_LIMITS } from "../../src/domain/constraints.js";
 import { createDeductionItem, createIncomeItem, createProposal } from "../../src/domain/proposal.js";
 import { pt } from "../../src/i18n/pt.js";
 import { formatMoney } from "../../src/ui/format.js";
+import { irsTableLabel } from "../../src/ui/irs-table-display.js";
 import { renderInputCard, updateItemTotals } from "../../src/ui/input-card.js";
 
 function render(proposal, result) {
@@ -148,4 +150,38 @@ test("item totals can be refreshed while typing without re-rendering the fields"
 
   assert.equal(total.textContent, formatMoney(600));
   assert.equal(missing.textContent, formatMoney(0));
+});
+
+test("the tax regime is the first row after the proposal name", () => {
+  const html = render(createProposal("Offer"));
+  const rows = [...html.matchAll(/class="editor-row" role="group" aria-labelledby="editor-([a-z-]+)-title"/g)].map((match) => match[1]);
+
+  assert.deepEqual(rows, ["proposal", "tax-regime", "base-salary", "meal-allowance", "income", "deductions"]);
+});
+
+test("the withholding table list offers every table in the data file, with the proposal's own selected", () => {
+  const html = render({ ...createProposal("Offer"), irsTableId: "III" });
+  const list = html.match(/<select id="irs-table-id" name="irsTableId">(.*?)<\/select>/s)?.[1] ?? "";
+  const options = [...list.matchAll(/<option value="([^"]*)"( selected)?>([^<]*)<\/option>/g)];
+
+  assert.deepEqual(options.map((option) => option[1]), irsPt.tables.map((table) => table.id));
+  assert.deepEqual(options.map((option) => option[3]), irsPt.tables.map(irsTableLabel));
+  assert.deepEqual(options.filter((option) => option[2]).map((option) => option[1]), ["III"]);
+  assert.ok(list.includes(">Tabela III - Casado, único titular<"));
+});
+
+test("the withholding table list is labelled and has a button that opens the selected table's details", () => {
+  const html = render(createProposal("Offer"));
+
+  assert.match(html, /<label for="irs-table-id">Tabela de retenção na fonte<\/label>/);
+  assert.match(html, /<button type="button" class="secondary icon-button" data-action="show-irs-table" aria-haspopup="dialog" aria-label="Ver os escalões da tabela selecionada"/);
+});
+
+test("the dependants field follows what the proposal's withholding table accepts", () => {
+  const html = (irsTableId, irsDependents) => render({ ...createProposal("Offer"), irsTableId, irsDependents });
+
+  assert.match(html("I", 2), /<label class="irs-dependents-field">N\.º de dependentes<input name="irsDependents" type="number" min="0" max="20" step="1" value="2">/);
+  assert.match(html("II", 1), /name="irsDependents" type="number" min="1" max="20" step="1" value="1">/);
+  // Tabela IV has no dependants, so the field stays at zero and cannot be edited.
+  assert.match(html("IV", 0), /name="irsDependents" type="number" min="0" max="0" step="1" value="0" disabled>/);
 });

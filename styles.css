@@ -207,7 +207,10 @@ h3 {
 
 /* Controls */
 
-label {
+/* Controls take their typography from the label around them. A control whose label is linked by
+   `for` instead, because the label cannot wrap it, gets the same layout from its container. */
+label,
+.labelled-control {
   display: grid;
   gap: 6px;
   color: var(--muted-strong);
@@ -769,6 +772,41 @@ button.secondary:disabled:hover {
   flex: 0 1 380px;
 }
 
+/* The withholding tables have long official descriptions, so their list takes most of the row,
+   with the button that opens the selected table's details beside it. */
+.irs-table-field {
+  flex: 1 1 360px;
+  min-width: 0;
+}
+
+.irs-dependents-field {
+  flex: 0 1 180px;
+}
+
+.control-with-action {
+  display: flex;
+  gap: 8px;
+}
+
+.control-with-action select {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.icon-button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  padding: 0;
+}
+
+.icon-button .icon {
+  width: 18px;
+  height: 18px;
+}
+
 .toggle-field {
   min-height: 40px;
 }
@@ -1024,6 +1062,90 @@ dialog h2 {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
+}
+
+.dialog-callout {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--accent-wash);
+  color: var(--ink);
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+
+/* The withholding-table dialog holds a table of brackets, so it is wider than the form dialogs. */
+.table-dialog {
+  width: min(100% - 32px, 820px);
+}
+
+/* Its heading only takes focus so the dialog opens at the top; it is not a control. */
+.table-dialog h2:focus {
+  outline: none;
+}
+
+.irs-table-meta {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 10px 18px;
+  margin: 0;
+}
+
+.irs-table-meta dt {
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.irs-table-meta dd {
+  margin: 2px 0 0;
+  font-size: 0.88rem;
+  font-weight: 600;
+}
+
+.irs-formula {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--surface-muted);
+  font-size: 0.85rem;
+}
+
+.irs-brackets-table {
+  width: 100%;
+  min-width: 640px;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.irs-brackets-table th,
+.irs-brackets-table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line-soft);
+  font-size: 0.82rem;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.irs-brackets-table thead th {
+  color: var(--muted-strong);
+  font-size: 0.72rem;
+  font-weight: 800;
+  vertical-align: bottom;
+  white-space: normal;
+}
+
+.irs-brackets-table thead th:first-child,
+.irs-brackets-table tbody th {
+  text-align: left;
+}
+
+.irs-brackets-table tbody th {
+  font-weight: 600;
+}
+
+.irs-brackets-table tbody tr:last-child > * {
+  border-bottom: 0;
 }
 
 /* Responsive */

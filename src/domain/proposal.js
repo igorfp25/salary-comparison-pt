@@ -1,4 +1,6 @@
+import { getIrsTable, irsPt } from "../data/irs-pt-brackets.js";
 import { rnhPt } from "../data/rnh-pt.js";
+import { clampToLimit, getIrsDependentsLimit } from "./constraints.js";
 
 // Lists the income types supported by the proposal editor.
 export const INCOME_TYPES = [
@@ -25,8 +27,8 @@ const INCOME_DEFAULTS = {
 };
 
 /**
- * Creates an empty proposal with the standard Portuguese defaults (14 salary and 11 meal payments)
- * and the RNH cap turned off.
+ * Creates an empty proposal with the standard Portuguese defaults (14 salary and 11 meal payments),
+ * the default IRS withholding table without dependants and the RNH cap turned off.
  *
  * @param {string} [name] - Display name; callers supply localised text.
  * @returns {object} A new proposal with a fresh UUID.
@@ -41,12 +43,31 @@ export function createProposal(name = "") {
     mealAllowanceDaily: 0,
     mealAllowanceMonths: 11,
     mealAllowancePaymentMethod: MEAL_ALLOWANCE_PAYMENT_METHODS[0],
+    // The household situation belongs to each proposal so different tax profiles can be compared.
+    ...irsProfileForTable(irsPt.defaultTableId, 0),
     // The RNH cap belongs to each proposal so offers with and without the regime can be compared.
     // RNH is closed to new entrants, so most users should not have the cap applied by default.
     rnhEnabled: false,
     rnhLimit: rnhPt.irsRateLimit,
     incomeItems: [],
     deductionItems: [],
+  };
+}
+
+/**
+ * Resolves the IRS profile of a proposal that uses a withholding table. The number of dependants is
+ * kept when the table accepts it and otherwise becomes the nearest count it does accept, so moving
+ * to a table defined with one or more dependants, or without any, never leaves an impossible pair.
+ *
+ * @param {string} tableId - The withholding table; unknown identifiers resolve to the default table.
+ * @param {unknown} dependents - The proposal's current number of dependants.
+ * @returns {{ irsTableId: string, irsDependents: number }} The table and a count it accepts.
+ */
+export function irsProfileForTable(tableId, dependents) {
+  const table = getIrsTable(tableId);
+  return {
+    irsTableId: table.id,
+    irsDependents: clampToLimit(dependents, getIrsDependentsLimit(table)),
   };
 }
 

@@ -32,7 +32,7 @@ Only the files the page needs are published: `index.html`, `styles.css` and the 
 - `styles.css`: responsive styles.
 - `src/app.js`: state, events and the wiring between modules.
 - `src/calculator.js`: reusable calculation rules.
-- `src/data/`: versioned tables for IRS (personal income tax), the meal allowance and Social Security.
+- `src/data/`: versioned tables for IRS (personal income tax) withholding, the meal allowance and Social Security.
 - `src/domain/`: proposal, income and deduction models, and the limits of the numeric fields.
 - `src/ui/`: interface rendering (proposal tabs, editor, results, dialogs).
 - `src/features/`, `src/import/`, `src/export/`, `src/simulation/`: importing and exporting simulations, including local encryption.
@@ -47,13 +47,15 @@ The values you enter stay only in the page's temporary state, in memory, and dis
 
 You can save all visible proposals to a local JSON file. The app shows a sensitive-data warning before exporting and can protect the file with a password, which is not stored.
 
-You can also import a JSON export and choose to replace the current simulation (after confirming) or to add the imported proposals. Protected files ask for the password used when they were exported. Files saved by earlier versions are still accepted: the non-habitual resident (RNH) setting they had is applied to every proposal in the file.
+You can also import a JSON export and choose to replace the current simulation (after confirming) or to add the imported proposals. Protected files ask for the password used when they were exported. Files saved by earlier versions are still accepted: the non-habitual resident (RNH) setting they had is applied to every proposal in the file, and proposals saved before withholding tables became selectable use Tabela III with no dependants, the only table those versions had, so they open with the same results.
 
 ## Tax notes
 
-The calculations are a simulation based on the configured assumptions and on the IRS table versioned in the project. The goal is to compare the annual net income of different proposals:
+The calculations are a simulation based on the configured assumptions and on the IRS tables versioned in the project. The goal is to compare the annual net income of different proposals:
 
-- IRS is estimated with the official withholding tax tables (married, sole earner, no dependants), applied to the annual income spread over 14 payments. Proposals with the same annual income therefore get the same rate, whether they pay 12 or 14 salaries.
+- IRS is estimated with the official 2026 withholding tables for Category A income (employment) in mainland Portugal, applied to the annual income spread over 14 payments. Proposals with the same annual income therefore get the same rate, whether they pay 12 or 14 salaries.
+- Each proposal has its own withholding table (Tabela I to VII, one per household situation; Tabela I by default) and number of dependants, so different household situations can be compared. With three or more dependants, the marginal rate of every bracket is one percentage point lower, as the tables' rules set out. The extra abatements for dependants or a spouse with a disability are not included, and nor are the tables for the Azores and Madeira.
+- The info button next to the table shows the table as the app has it (year, source and every bracket), so you can check it against the table currently in force at the Portal das Finanças.
 - The RNH IRS cap (off by default) is set on each proposal, so proposals with and without RNH can be compared. The Social Security rate (11%) is the same for all of them.
 - Deductions and the annual settlement of the IRS return are not included.
 - Monthly values are averages (annual total ÷ 12) for comparison, not the amount received in each month.

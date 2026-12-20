@@ -35,14 +35,16 @@ export function percentToFraction(percent) {
  * imported again.
  *
  * @param {HTMLInputElement | HTMLSelectElement} control - A named editor control.
+ * @param {object} [proposal] - The proposal being edited, for limits that depend on its other
+ *   settings, such as the number of dependants its withholding table accepts.
  * @returns {string | number | boolean} The value to store.
  */
-export function readControlValue(control) {
+export function readControlValue(control, proposal) {
   if (control.type === "checkbox") return control.checked;
   if (control.type !== "number") return control.value;
 
   const kind = control.closest("[data-kind]")?.dataset.kind ?? "proposal";
-  const limit = getFieldLimit(kind, control.getAttribute("name"));
+  const limit = getFieldLimit(kind, control.getAttribute("name"), proposal);
   const value = control.dataset.scale === PERCENT_SCALE ? percentToFraction(control.value) : control.value;
   return limit ? clampToLimit(value, limit) : Number(value);
 }

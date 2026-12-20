@@ -76,6 +76,9 @@ export const pt = {
     mealTaxFreeDailyLimit: "Limite diário isento de IRS/SS",
     mealTaxFreeDailyLimitValue: "{limit} por dia",
     mealAllowancePaymentMethod: "Benefício pago em",
+    irsTable: "Tabela de retenção na fonte",
+    irsTableDetails: "Ver os escalões da tabela selecionada",
+    irsDependents: "N.º de dependentes",
     rnhEnabled: "Limitar IRS por RNH",
     rnhLimit: "Limite RNH",
     socialSecurityRate: "Segurança Social: {rate} (igual para todas as propostas)",
@@ -89,7 +92,42 @@ export const pt = {
     baseSalary: "Salário base",
     mealAllowance: "Subsídio de alimentação",
     taxRegime: "Regime fiscal",
-    taxRegimeDescription: "O limite RNH aplica-se apenas a esta proposta.",
+    taxRegimeDescription: "A tabela de retenção, os dependentes e o limite RNH aplicam-se apenas a esta proposta.",
+  },
+  // Withholding tables are named by their number and official description, which comes from
+  // src/data/irs-pt-brackets.js word for word.
+  irsTable: {
+    option: "Tabela {id} - {description}",
+    dependents: {
+      one: "{count} dependente",
+      other: "{count} dependentes",
+    },
+  },
+  irsTableDetails: {
+    year: "Ano",
+    area: "Território",
+    income: "Rendimentos",
+    incomeValue: "Categoria {category} (trabalho dependente)",
+    source: "Fonte",
+    effectiveFrom: "Em vigor desde",
+    formula: "Retenção = R × Taxa marginal máxima − Parcela a abater − Parcela adicional por dependente × N.º de dependentes",
+    formulaWithoutDependents: "Retenção = R × Taxa marginal máxima − Parcela a abater",
+    formulaNote: "R = remuneração mensal. A retenção nunca é inferior a zero.",
+    caption: "Escalões da tabela {id}",
+    columns: {
+      remuneration: "Remuneração mensal",
+      marginalRate: "Taxa marginal máxima",
+      abatement: "Parcela a abater",
+      dependentAbatement: "Parcela adicional por dependente",
+      effectiveRate: "Taxa efetiva no limite do escalão",
+    },
+    upTo: "Até {amount}",
+    above: "Superior a {amount}",
+    notApplicable: "n.a.",
+    largeFamilyNote: "Esta proposta tem {count} dependentes: com {minimum} ou mais, a taxa marginal máxima de cada escalão é reduzida em {reduction} p.p., sem alterar as parcelas a abater.",
+    notIncluded: "Não inclui as parcelas adicionais por dependente ou cônjuge com deficiência.",
+    checkCurrent: "Confirme no Portal das Finanças se esta é a tabela em vigor.",
+    close: "Fechar",
   },
   sections: {
     income: "Rendimentos adicionais",
@@ -163,6 +201,9 @@ export const pt = {
       tieWithBest: "Igual à melhor proposta",
       rnhBadge: "RNH {limit}",
       rnhBadgeTitle: "Taxa de IRS limitada a {limit} pelo RNH",
+      irsTableBadge: "Tabela {id}",
+      irsTableBadgeWithDependents: "Tabela {id} · {count} dep.",
+      irsTableBadgeTitleWithDependents: "{table} · {dependents}",
     },
     details: {
       title: "Detalhe por rubrica",
@@ -186,7 +227,7 @@ export const pt = {
     },
     // Short, always-visible notes under the results explaining what the estimates represent.
     notes: [
-      "O IRS é estimado com as tabelas oficiais de retenção na fonte, aplicadas ao rendimento anual. Não inclui deduções nem o acerto anual da declaração de IRS.",
+      "O IRS é estimado com a tabela oficial de retenção na fonte escolhida em cada proposta, aplicada ao rendimento anual. Não inclui deduções nem o acerto anual da declaração de IRS.",
       "Os valores mensais são médias (total anual ÷ 12), para comparar propostas com diferente número de pagamentos. Não correspondem ao valor recebido em cada mês.",
     ],
     lines: {

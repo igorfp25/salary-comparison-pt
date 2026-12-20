@@ -8,7 +8,7 @@ import {
   resolveIrsRate,
   roundCurrency,
 } from "../src/calculator.js";
-import { irsPt } from "../src/data/irs-pt-brackets.js";
+import { getIrsTable, irsPt } from "../src/data/irs-pt-brackets.js";
 
 const noTaxTable = { brackets: [] };
 const fixedTaxTable = {
@@ -18,7 +18,9 @@ const fixedTaxTable = {
     abatements: { a: 1, b: 1, c: 0, d: 0 },
   }],
 };
-const realTable = { irsTable: irsPt };
+// Tabela III (married, single earner) was the only table before tables became selectable; the
+// reference rates below come from it.
+const tableIII = { irsTable: getIrsTable("III") };
 // Isolates gross amounts from taxes so calculation modes can be checked directly.
 const grossOnly = { irsTable: noTaxTable, socialSecurityRate: 0 };
 
@@ -100,7 +102,7 @@ test("currency rounding handles floating point values", () => {
 
 // Expected rates are computed by hand from the published formula
 // (R x marginal rate - abatement) / R, so a transcription error in the table fails here.
-test("the 2026 IRS table produces the expected withholding rates", () => {
+test("Tabela III produces the expected withholding rates", () => {
   const expectedRates = [
     [991, 0],
     [1000, 0.0041], // 12.5% x R - 12.5% x 2.6 x (1372.15 - R)
@@ -112,31 +114,36 @@ test("the 2026 IRS table produces the expected withholding rates", () => {
   ];
 
   for (const [monthlyIncome, rate] of expectedRates) {
-    assert.equal(resolveIrsRate(monthlyIncome, realTable), rate, `monthly income ${monthlyIncome}`);
+    assert.equal(resolveIrsRate(monthlyIncome, tableIII), rate, `monthly income ${monthlyIncome}`);
   }
 });
 
-test("the 2026 IRS table is continuous at every bracket boundary", () => {
-  for (const { upperLimit } of irsPt.brackets.filter((bracket) => Number.isFinite(bracket.upperLimit))) {
-    const below = resolveIrsRate(upperLimit, realTable);
-    const above = resolveIrsRate(upperLimit + 0.01, realTable);
-    assert.ok(Math.abs(above - below) <= 0.0002, `jump at ${upperLimit}: ${below} -> ${above}`);
+test("every 2026 IRS table gives continuous rates at its bracket boundaries", () => {
+  for (const irsTable of irsPt.tables) {
+    for (const { upperLimit } of irsTable.brackets.filter((bracket) => Number.isFinite(bracket.upperLimit))) {
+      const below = resolveIrsRate(upperLimit, { irsTable });
+      const above = resolveIrsRate(upperLimit + 0.01, { irsTable });
+      assert.ok(Math.abs(above - below) <= 0.0002, `table ${irsTable.id}, jump at ${upperLimit}: ${below} -> ${above}`);
+    }
   }
 });
 
 test("the RNH cap limits rates from the real table only when it is lower", () => {
-  assert.equal(resolveIrsRate(10000, { irsTable: irsPt, rnhEnabled: true, rnhLimit: 0.2 }), 0.2);
-  assert.equal(resolveIrsRate(3000, { irsTable: irsPt, rnhEnabled: true, rnhLimit: 0.2 }), 0.1334);
+  assert.equal(resolveIrsRate(10000, { ...tableIII, rnhEnabled: true, rnhLimit: 0.2 }), 0.2);
+  assert.equal(resolveIrsRate(3000, { ...tableIII, rnhEnabled: true, rnhLimit: 0.2 }), 0.1334);
 });
 
-test("calculateProposal uses the 2026 table by default", () => {
+test("calculateProposal uses the default table, Tabela I, without dependants by default", () => {
   const result = calculateProposal(proposal({ baseSalary: 3000 }));
 
-  assert.equal(result.irsRate, 0.1334);
+  // 38.36% x 3000 - 487.66 = 663.14, or 22.1% of 3000.
+  assert.equal(result.irsRate, 0.221);
+  assert.equal(result.irsTableId, "I");
+  assert.equal(result.irsDependents, 0);
   assert.equal(result.annualGross, 42000);
-  assert.equal(result.annualTaxes, -5602.8);
+  assert.equal(result.annualTaxes, -9282);
   assert.equal(result.annualSocialSecurity, -4620);
-  assert.equal(result.annualNet, 31777.2);
+  assert.equal(result.annualNet, 28098);
 });
 
 test("every income and deduction calculation mode resolves the expected annual amount", () => {
@@ -196,10 +203,10 @@ test("zero or empty salary payments do not leave other taxable income untaxed", 
   const bonus = [{ calculationMode: "fixed", amount: 50000, payments: 1, subjectToIrs: true, subjectToSs: true }];
 
   for (const salaryMonths of [0, ""]) {
-    const result = calculateProposal(proposal({ baseSalary: 3000, salaryMonths, incomeItems: bonus }), realTable);
+    const result = calculateProposal(proposal({ baseSalary: 3000, salaryMonths, incomeItems: bonus }), tableIII);
     assert.equal(
       result.irsRate,
-      resolveIrsRate(50000 / IRS_REFERENCE_PAYMENTS_PER_YEAR, realTable),
+      resolveIrsRate(50000 / IRS_REFERENCE_PAYMENTS_PER_YEAR, tableIII),
       `salaryMonths ${JSON.stringify(salaryMonths)}`,
     );
     assert.ok(result.irsRate > 0);
@@ -214,7 +221,7 @@ test("negative inputs are treated as zero", () => {
     mealAllowanceDaily: -5,
     incomeItems: [{ calculationMode: "fixed", amount: -100, payments: 12, subjectToIrs: true }],
     deductionItems: [{ calculationMode: "fixed", amount: -50, payments: 12 }],
-  }), realTable);
+  }), tableIII);
 
   assert.equal(result.annualGross, 0);
   assert.equal(result.annualNet, 0);
@@ -222,13 +229,13 @@ test("negative inputs are treated as zero", () => {
 });
 
 test("offers with the same annual income get the same IRS rate regardless of payment schedule", () => {
-  const fourteenPayments = calculateProposal(proposal({ baseSalary: 3000, salaryMonths: 14 }), realTable);
-  const twelvePayments = calculateProposal(proposal({ baseSalary: 3500, salaryMonths: 12 }), realTable);
+  const fourteenPayments = calculateProposal(proposal({ baseSalary: 3000, salaryMonths: 14 }), tableIII);
+  const twelvePayments = calculateProposal(proposal({ baseSalary: 3500, salaryMonths: 12 }), tableIII);
   const withBonus = calculateProposal(proposal({
     baseSalary: 2500,
     salaryMonths: 14,
     incomeItems: [{ calculationMode: "fixed", amount: 7000, payments: 1, subjectToIrs: true, subjectToSs: true }],
-  }), realTable);
+  }), tableIII);
 
   for (const result of [fourteenPayments, twelvePayments, withBonus]) {
     assert.equal(result.annualGross, 42000);
@@ -241,7 +248,7 @@ test("offers with the same annual income get the same IRS rate regardless of pay
 test("the RNH cap is disabled by default", () => {
   const result = calculateProposal(proposal({ baseSalary: 10000 }));
 
-  assert.equal(result.irsRate, 0.2793);
+  assert.equal(result.irsRate, 0.3672);
   assert.equal(result.rnhEnabled, false);
 });
 
@@ -260,12 +267,12 @@ test("RNH applies per proposal, so offers with and without it can be compared", 
   ));
 
   assert.equal(withRnh.irsRate, 0.2);
-  assert.equal(withoutRnh.irsRate, 0.2793);
+  assert.equal(withoutRnh.irsRate, 0.3672);
   assert.ok(withRnh.annualNet > withoutRnh.annualNet);
 });
 
 test("only an explicit true enables RNH, and a missing limit falls back to the statutory 20%", () => {
-  assert.equal(calculateProposal(proposal({ baseSalary: 10000, rnhEnabled: "true", rnhLimit: 0.1 })).irsRate, 0.2793);
+  assert.equal(calculateProposal(proposal({ baseSalary: 10000, rnhEnabled: "true", rnhLimit: 0.1 })).irsRate, 0.3672);
 
   const withoutLimit = calculateProposal(proposal({ baseSalary: 10000, rnhEnabled: true }));
   assert.equal(withoutLimit.irsRate, 0.2);
@@ -273,9 +280,78 @@ test("only an explicit true enables RNH, and a missing limit falls back to the s
 });
 
 test("an RNH limit above the calculated rate leaves the rate unchanged", () => {
-  const result = calculateProposal(proposal({ baseSalary: 3000, rnhEnabled: true, rnhLimit: 0.2 }));
+  const result = calculateProposal(proposal({ baseSalary: 2000, rnhEnabled: true, rnhLimit: 0.2 }));
 
-  assert.equal(result.irsRate, 0.1334);
+  assert.equal(result.irsRate, 0.1507);
+});
+
+test("each proposal uses its own withholding table, so household situations can be compared", () => {
+  const [single, marriedSingleEarner] = ["I", "III"].map((irsTableId) => calculateProposal(proposal({ baseSalary: 2000, irsTableId })));
+
+  // Tabela I: 31.1% x 2000 - 320.66. Tabela III: 19.38% x 2000 - 213.53.
+  assert.equal(single.irsRate, 0.1507);
+  assert.equal(marriedSingleEarner.irsRate, 0.087);
+  assert.equal(marriedSingleEarner.annualTaxes, -2436);
+  assert.deepEqual([single.irsTableId, marriedSingleEarner.irsTableId], ["I", "III"]);
+});
+
+test("each dependant lowers withholding by the table's additional abatement per dependant", () => {
+  const rate = (irsTableId, irsDependents) => calculateProposal(proposal({ baseSalary: 2000, irsTableId, irsDependents })).irsRate;
+
+  // Tabela I: (622 - 320.66 - 2 x 21.43) / 2000. Tabela III: (387.60 - 213.53 - 2 x 42.86) / 2000.
+  assert.equal(rate("I", 2), 0.1292);
+  assert.equal(rate("III", 2), 0.0442);
+  assert.equal(calculateProposal(proposal({ baseSalary: 2000, irsDependents: 2 })).irsDependents, 2);
+});
+
+test("from three dependants every marginal rate drops one point, while the abatements stay as published", () => {
+  const rate = (baseSalary, irsDependents) => calculateProposal(proposal({ baseSalary, irsTableId: "I", irsDependents })).irsRate;
+
+  // (30.1% x 2000 - 320.66 - 3 x 21.43) / 2000, against 31.1% with two dependants.
+  assert.equal(rate(2000, 3), 0.1085);
+  // In a formula bracket only the marginal rate drops: 14.7% x 1100 - 15.7% x 1.35 x (1554.83 - 1100)
+  // - 3 x 21.43. Lowering the rate inside the formula too would give 0.0065.
+  assert.equal(rate(1100, 3), 0.0009);
+});
+
+test("the large-family rule applies only when it is given, so resolveIrsRate can be used without it", () => {
+  const irsTable = getIrsTable("I");
+
+  assert.equal(resolveIrsRate(2000, { irsTable, dependents: 3 }), 0.1185);
+  assert.equal(resolveIrsRate(2000, { irsTable, dependents: 3, largeFamilyRule: irsPt.largeFamilyRule }), 0.1085);
+});
+
+test("withholding is never negative, even when the dependants' abatements exceed it", () => {
+  // Tabela V: 21.32% x 2000 - 413.19 - 42.86 is below zero.
+  const result = calculateProposal(proposal({ baseSalary: 2000, irsTableId: "V", irsDependents: 1 }));
+
+  assert.equal(result.irsRate, 0);
+  assert.equal(result.annualTaxes, 0);
+});
+
+test("the number of dependants is kept within what the proposal's table accepts", () => {
+  const result = (irsTableId, irsDependents) => calculateProposal(proposal({ baseSalary: 2000, irsTableId, irsDependents }));
+  const withoutDependants = result("IV", 3);
+  const withoutRequiredDependant = result("II", 0);
+
+  // Tabela IV has no dependants, so neither their abatement nor the large-family rule applies.
+  assert.equal(withoutDependants.irsDependents, 0);
+  assert.equal(withoutDependants.irsRate, 0.0324);
+  // Tabela II is for households with at least one dependant: (622 - 320.66 - 34.29) / 2000.
+  assert.equal(withoutRequiredDependant.irsDependents, 1);
+  assert.equal(withoutRequiredDependant.irsRate, 0.1335);
+  assert.deepEqual(
+    [undefined, "", "2", -1, 2.6, 25].map((value) => result("I", value).irsDependents),
+    [0, 0, 2, 0, 3, 20],
+  );
+});
+
+test("an unknown withholding table falls back to the default table", () => {
+  const result = calculateProposal(proposal({ baseSalary: 2000, irsTableId: "XIV", irsDependents: 1 }));
+
+  assert.equal(result.irsTableId, "I");
+  assert.equal(result.irsDependents, 1);
+  assert.equal(result.irsRate, calculateProposal(proposal({ baseSalary: 2000, irsTableId: "I", irsDependents: 1 })).irsRate);
 });
 
 test("income and deduction lines carry the id of the item they come from", () => {
