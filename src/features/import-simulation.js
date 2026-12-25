@@ -1,4 +1,5 @@
 import { cloneProposal } from "../domain/proposal.js";
+import { getMessages } from "../i18n/language.js";
 import { inspectSimulationFile, readSimulationFile, SimulationFileError } from "../import/simulation.js";
 import { createImportDialog } from "../ui/import-dialog.js";
 
@@ -12,11 +13,10 @@ const MAX_IMPORT_FILE_SIZE = 5 * 1024 * 1024;
  * @param {HTMLElement} options.openButton - Button that opens the file picker.
  * @param {HTMLInputElement} options.fileInput - Hidden file input.
  * @param {HTMLDialogElement} options.dialog - Dialog used for password, action and error prompts.
- * @param {object} options.copy - Localised import copy.
  * @param {() => void} options.render - Re-renders the application after state changes.
  */
-export function initialiseSimulationImport({ state, openButton, fileInput, dialog, copy, render }) {
-  const importDialog = createImportDialog(dialog, copy);
+export function initialiseSimulationImport({ state, openButton, fileInput, dialog, render }) {
+  const importDialog = createImportDialog(dialog);
 
   openButton.addEventListener("click", () => fileInput.click());
   fileInput.addEventListener("change", async () => {
@@ -43,7 +43,7 @@ export function initialiseSimulationImport({ state, openButton, fileInput, dialo
 
       render();
     } catch (error) {
-      importDialog.showError(importErrorMessage(error, copy));
+      importDialog.showError(importErrorMessage(error));
     } finally {
       // Clear the picker so the same file can be selected again after cancellation or an error.
       fileInput.value = "";
@@ -70,12 +70,13 @@ export function replaceSimulation(state, importedSimulation) {
  * @param {object[]} importedProposals - Validated proposals; must not be empty.
  */
 export function addProposals(state, importedProposals) {
-  const proposals = importedProposals.map((proposal) => cloneProposal(proposal, proposal.name));
+  const proposals = importedProposals.map((proposal) => cloneProposal(proposal));
   state.proposals.push(...proposals);
   state.selectedProposalId = proposals[0].id;
 }
 
-function importErrorMessage(error, copy) {
-  if (error instanceof SimulationFileError) return copy.errors[error.code] ?? copy.errors.unknown;
-  return copy.errors.unknown;
+function importErrorMessage(error) {
+  const { errors } = getMessages().importSimulation;
+  if (error instanceof SimulationFileError) return errors[error.code] ?? errors.unknown;
+  return errors.unknown;
 }

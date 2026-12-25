@@ -1,5 +1,5 @@
 import { formatMessage } from "../i18n/format-message.js";
-import { pt } from "../i18n/pt.js";
+import { getMessages } from "../i18n/language.js";
 import { formatMoney } from "./format.js";
 import { escapeHtml } from "./html.js";
 import { proposalMarker, proposalTitle } from "./proposal-display.js";
@@ -24,7 +24,7 @@ export function renderProposalTabs(container, results, selectedProposalId) {
 
 function renderTab(result, index, isSelected) {
   const id = escapeHtml(result.id);
-  const net = formatMessage(pt.proposalTabs.net, { amount: formatMoney(result.annualNet) });
+  const net = formatMessage(getMessages().proposalTabs.net, { amount: formatMoney(result.annualNet) });
 
   return `
     <input class="proposal-tab-input" type="radio" name="selected-proposal" id="proposal-tab-${id}" value="${id}"${isSelected ? " checked" : ""}>

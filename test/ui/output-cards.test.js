@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { afterEach } from "node:test";
 
 import { LINE_KINDS } from "../../src/calculator.js";
+import { en } from "../../src/i18n/en.js";
+import { setLanguage } from "../../src/i18n/language.js";
 import { pt } from "../../src/i18n/pt.js";
 import { formatMoney, formatPercent } from "../../src/ui/format.js";
 import {
@@ -12,6 +14,8 @@ import {
   renderDetailedResults,
   renderSummaryResults,
 } from "../../src/ui/output-cards.js";
+
+afterEach(() => setLanguage("pt"));
 
 const detailResult = {
   id: "offer-a",
@@ -298,4 +302,40 @@ test("results without a known withholding table show no table badge", () => {
   const [card] = summaryCards(renderSummary([summaryResult({ irsTableId: "XIV" })]));
 
   assert.doesNotMatch(card, /is-irs-table/);
+});
+
+test("summary cards and their notes follow the active language", () => {
+  setLanguage("en");
+  const html = renderSummary([
+    summaryResult({ id: "a", annualNet: 25000, irsTableId: "II", irsDependents: 1, rnhEnabled: true }),
+    summaryResult({ id: "b", annualNet: 30000 }),
+  ]);
+  const [lower, higher] = summaryCards(html);
+
+  assert.ok(higher.includes(`>${en.results.summary.bestBadge}<`));
+  assert.ok(lower.includes(`${en.results.summary.rankLabel} </span>#2`));
+  assert.ok(lower.includes("−€5,000.00 vs the best"));
+  assert.match(lower, /title="Table II - Unmarried with one or more dependants · 1 dependant">Table II · 1 dep\.</);
+  assert.match(lower, /title="IRS rate capped at 20% under NHR">NHR 20%</);
+  for (const note of en.results.notes) assert.ok(html.includes(note));
+});
+
+test("detail tables and the names of their lines follow the active language", () => {
+  setLanguage("en");
+  const copy = en.results.details;
+  const html = renderDetails([{
+    ...detailResult,
+    lines: [
+      ...detailResult.lines,
+      { kind: LINE_KINDS.income, type: "carAllowance", label: "", annualGross: 100, annualNet: 80 },
+    ],
+  }]);
+
+  for (const header of [copy.item, copy.annualGroup, copy.monthlyGroup, copy.gross, copy.discounts, copy.net, copy.total]) {
+    assert.ok(html.includes(`>${header}</th>`), header);
+  }
+  for (const view of Object.values(DETAIL_VIEWS)) assert.ok(html.includes(`<span>${copy.views[view]}</span>`), view);
+  assert.ok(html.includes(`>${en.results.lines.baseSalary}</th>`));
+  assert.ok(html.includes(`>${en.incomeTypes.carAllowance}</th>`));
+  assert.ok(html.includes(">€42,000.00</td>"));
 });

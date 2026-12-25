@@ -1,5 +1,5 @@
 import { formatMessage } from "../i18n/format-message.js";
-import { pt } from "../i18n/pt.js";
+import { getMessages } from "../i18n/language.js";
 
 /**
  * Returns the name of a withholding table as users see it everywhere: its number followed by its
@@ -9,7 +9,19 @@ import { pt } from "../i18n/pt.js";
  * @returns {string} Unescaped label text.
  */
 export function irsTableLabel(table) {
-  return formatMessage(pt.irsTable.option, { id: table.id, description: table.description });
+  return formatMessage(getMessages().irsTable.option, { id: table.id, description: translateOfficialText(table.description) });
+}
+
+/**
+ * Translates text that src/data/irs-pt-brackets.js keeps in Portuguese, word for word as
+ * published, such as a table's description. Text that has no translation, for example because a
+ * new despacho changed it, is returned as published.
+ *
+ * @param {string} text - Official text from the withholding-table data.
+ * @returns {string} Unescaped text in the active language, or the official text.
+ */
+export function translateOfficialText(text) {
+  return getMessages().irsTable.officialText[text] ?? text;
 }
 
 /**
@@ -19,5 +31,6 @@ export function irsTableLabel(table) {
  * @returns {string} Unescaped text.
  */
 export function dependentsText(count) {
-  return formatMessage(count === 1 ? pt.irsTable.dependents.one : pt.irsTable.dependents.other, { count });
+  const { one, other } = getMessages().irsTable.dependents;
+  return formatMessage(count === 1 ? one : other, { count });
 }

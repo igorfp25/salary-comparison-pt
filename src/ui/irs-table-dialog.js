@@ -1,9 +1,10 @@
 import { getIrsTable, irsPt } from "../data/irs-pt-brackets.js";
 import { getIrsDependentsLimit } from "../domain/constraints.js";
 import { formatMessage } from "../i18n/format-message.js";
+import { getMessages } from "../i18n/language.js";
 import { formatDate, formatMoney, formatNumber, formatPercent } from "./format.js";
 import { escapeHtml } from "./html.js";
-import { irsTableLabel } from "./irs-table-display.js";
+import { irsTableLabel, translateOfficialText } from "./irs-table-display.js";
 
 // Figures are printed as in the published tables: marginal rates and formula rates with two
 // decimals, effective rates with one, and the coefficient and amount inside formulas with two.
@@ -12,22 +13,16 @@ const EFFECTIVE_RATE_DECIMALS = 1;
 const FACTOR_DECIMALS = 2;
 
 /**
- * Manages the dialog that shows a proposal's withholding table as the app has it: the year, the
+ * Opens the dialog that shows a proposal's withholding table as the app has it: the year, the
  * source and every bracket. Users can compare it with the official table and notice when the
- * app's tables are out of date.
+ * app's tables are out of date. It closes with its own button or the Escape key.
  *
  * @param {HTMLDialogElement} dialog - The dialog element.
- * @param {object} copy - Localised copy for the table details.
- * @returns {{ open: (proposal: { irsTableId: string, irsDependents: number }) => void }} Opens the
- *   dialog for a proposal. It closes with its own button or the Escape key.
+ * @param {{ irsTableId: string, irsDependents: number }} proposal - The proposal.
  */
-export function createIrsTableDialog(dialog, copy) {
-  return {
-    open(proposal) {
-      dialog.innerHTML = renderIrsTableDetails(getIrsTable(proposal.irsTableId), proposal.irsDependents, copy);
-      dialog.showModal();
-    },
-  };
+export function openIrsTableDialog(dialog, proposal) {
+  dialog.innerHTML = renderIrsTableDetails(getIrsTable(proposal.irsTableId), proposal.irsDependents);
+  dialog.showModal();
 }
 
 /**
@@ -36,10 +31,10 @@ export function createIrsTableDialog(dialog, copy) {
  *
  * @param {object} table - A withholding table from src/data/irs-pt-brackets.js.
  * @param {number} dependents - The proposal's number of dependants.
- * @param {object} copy - Localised copy for the table details.
  * @returns {string} The dialog's form markup.
  */
-export function renderIrsTableDetails(table, dependents, copy) {
+export function renderIrsTableDetails(table, dependents) {
+  const copy = getMessages().irsTableDetails;
   // A table defined without dependants has no per-dependant abatement to show.
   const hasDependents = getIrsDependentsLimit(table).max > 0;
 
@@ -50,7 +45,7 @@ export function renderIrsTableDetails(table, dependents, copy) {
       <h2 id="irs-table-dialog-title" tabindex="-1" autofocus>${escapeHtml(irsTableLabel(table))}</h2>
       <dl class="irs-table-meta">
         ${metaItem(copy.year, irsPt.year)}
-        ${metaItem(copy.area, irsPt.area)}
+        ${metaItem(copy.area, translateOfficialText(irsPt.area))}
         ${metaItem(copy.income, formatMessage(copy.incomeValue, { category: irsPt.category }))}
         ${metaItem(copy.source, irsPt.legalSource)}
         ${metaItem(copy.effectiveFrom, formatDate(irsPt.effectiveFrom))}

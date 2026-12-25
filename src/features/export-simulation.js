@@ -1,5 +1,6 @@
 import { createEncryptedSimulationExport, createSimulationExport, downloadJson } from "../export/simulation.js";
 import { formatMessage } from "../i18n/format-message.js";
+import { getMessages } from "../i18n/language.js";
 import { createExportDialog } from "../ui/export-dialog.js";
 
 /**
@@ -9,26 +10,23 @@ import { createExportDialog } from "../ui/export-dialog.js";
  * @param {object} options.state - The in-memory application state.
  * @param {HTMLElement} options.openButton - Button that opens the export dialog.
  * @param {HTMLDialogElement} options.dialog - The export dialog element.
- * @param {object} options.copy - Localised export copy.
  */
-export function initialiseSimulationExport({ state, openButton, dialog, copy }) {
-  const exportDialog = createExportDialog(dialog, copy);
-
+export function initialiseSimulationExport({ state, openButton, dialog }) {
+  const exportDialog = createExportDialog(dialog, (values) => exportSimulation(state, values));
   openButton.addEventListener("click", () => exportDialog.open());
+}
 
-  exportDialog.onSubmit(async ({ password, passwordConfirmation }) => {
-    // Build a fresh snapshot at submission time so the file reflects every visible proposal.
-    const simulationExport = createSimulationExport(state);
-    if (password !== null) {
-      validatePassword(password, passwordConfirmation, copy);
-      const encryptedExport = await encryptOrExplain(simulationExport, password, copy);
-      downloadJson(encryptedExport, exportFilename(copy.protectedFilename));
-    } else {
-      downloadJson(simulationExport, exportFilename(copy.filename));
-    }
-    exportDialog.close();
-  });
-
+async function exportSimulation(state, { password, passwordConfirmation }) {
+  const copy = getMessages().exportSimulation;
+  // Build a fresh snapshot at submission time so the file reflects every visible proposal.
+  const simulationExport = createSimulationExport(state);
+  if (password !== null) {
+    validatePassword(password, passwordConfirmation, copy);
+    const encryptedExport = await encryptOrExplain(simulationExport, password, copy);
+    downloadJson(encryptedExport, exportFilename(copy.protectedFilename));
+  } else {
+    downloadJson(simulationExport, exportFilename(copy.filename));
+  }
 }
 
 /**

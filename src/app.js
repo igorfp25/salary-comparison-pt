@@ -6,15 +6,15 @@ import {
   createProposal,
   irsProfileForTable,
 } from "./domain/proposal.js";
+import { giveDefaultName } from "./features/default-names.js";
 import { initialiseSimulationExport } from "./features/export-simulation.js";
 import { initialiseSimulationImport } from "./features/import-simulation.js";
-import { formatMessage } from "./i18n/format-message.js";
-import { pt } from "./i18n/pt.js";
+import { initialiseLanguageSwitch } from "./features/switch-language.js";
 import { initialiseCollapsiblePanel } from "./ui/collapsible-panel.js";
 import { renderPreservingFocus } from "./ui/focus.js";
 import { controlDisplayValue, readControlValue } from "./ui/form-values.js";
 import { renderInputCard, updateItemTotals } from "./ui/input-card.js";
-import { createIrsTableDialog } from "./ui/irs-table-dialog.js";
+import { openIrsTableDialog } from "./ui/irs-table-dialog.js";
 import {
   createDetailPreferences,
   initialiseDetailedResultControls,
@@ -22,10 +22,13 @@ import {
   renderSummaryResults,
 } from "./ui/output-cards.js";
 import { renderProposalTabs } from "./ui/proposal-tabs.js";
+import { renderStaticText } from "./ui/static-text.js";
 
 // Initialise the two comparison examples shown when the application first loads.
-const currentProposal = { ...createProposal(pt.examples.current), baseSalary: 1500 };
-const newProposal = { ...createProposal(pt.examples.newOffer), baseSalary: 2000 };
+const currentProposal = { ...createProposal(), baseSalary: 1500 };
+const newProposal = { ...createProposal(), baseSalary: 2000 };
+giveDefaultName(currentProposal, { example: "current" });
+giveDefaultName(newProposal, { example: "newOffer" });
 
 // The complete application state remains in memory and is never persisted automatically.
 // Each proposal carries its own withholding table, dependants and RNH setting; the statutory
@@ -51,7 +54,7 @@ const summaryResults = document.querySelector("#summary-results");
 const detailedResults = document.querySelector("#detailed-results");
 const duplicateProposalButton = document.querySelector("#duplicate-proposal");
 const removeProposalButton = document.querySelector("#remove-proposal");
-const irsTableDialog = createIrsTableDialog(document.querySelector("#irs-table-dialog"), pt.irsTableDetails);
+const irsTableDialog = document.querySelector("#irs-table-dialog");
 
 initialiseDetailedResultControls(detailedResults, detailPreferences);
 
@@ -59,26 +62,21 @@ initialiseCollapsiblePanel({
   panel: document.querySelector("#configuration-panel"),
   content: document.querySelector("#configuration-content"),
   toggle: document.querySelector("#toggle-configuration"),
-  expandedLabel: pt.configuration.hide,
-  collapsedLabel: pt.configuration.show,
+  expandedLabel: document.querySelector("#hide-configuration-label"),
+  collapsedLabel: document.querySelector("#show-configuration-label"),
 });
 
-// The export feature receives its copy and current state as dependencies.
-const saveSimulationButton = document.querySelector("#open-export");
-saveSimulationButton.querySelector(".button-label").textContent = pt.exportSimulation.button;
+// The export feature receives the current state as a dependency.
 initialiseSimulationExport({
   state,
-  openButton: saveSimulationButton,
+  openButton: document.querySelector("#open-export"),
   dialog: document.querySelector("#export-dialog"),
-  copy: pt.exportSimulation,
 });
 
 duplicateProposalButton.addEventListener("click", () => {
   // Cloning preserves the current proposal's inputs while assigning independent identifiers.
-  const proposal = cloneProposal(
-    selectedProposal(),
-    formatMessage(pt.proposal.defaultName, { number: state.proposals.length + 1 }),
-  );
+  const proposal = cloneProposal(selectedProposal());
+  giveDefaultName(proposal, { number: state.proposals.length + 1 });
   state.proposals.push(proposal);
   state.selectedProposalId = proposal.id;
   render();
@@ -165,7 +163,7 @@ form.addEventListener("click", (event) => {
       break;
     case "show-irs-table":
       // Only opens the details; nothing changes, so the editor is not re-rendered.
-      irsTableDialog.open(proposal);
+      openIrsTableDialog(irsTableDialog, proposal);
       return;
     default:
       return;
@@ -214,6 +212,12 @@ function replaceIncomeType(itemId, type) {
   proposal.incomeItems[index] = { ...createIncomeItem(type), id: current.id, label: current.label };
 }
 
+// Writes the static text of the page as well, which only changes with the language.
+function renderPage() {
+  renderStaticText(document);
+  render();
+}
+
 // Re-renders every region, including the editor's fields, from the same in-memory state.
 function render() {
   refresh({ rebuildEditor: true });
@@ -239,16 +243,18 @@ function refresh({ rebuildEditor }) {
   removeProposalButton.disabled = state.proposals.length === 1;
 }
 
-render();
+renderPage();
 
-// Attach the local file-import workflow after the initial interface has rendered.
-const loadSimulationButton = document.querySelector("#open-import");
-loadSimulationButton.querySelector(".button-label").textContent = pt.importSimulation.button;
+// Attach the language selector and the local file-import workflow after the initial interface has rendered.
+initialiseLanguageSwitch({
+  state,
+  select: document.querySelector("#language-select"),
+  renderPage,
+});
 initialiseSimulationImport({
   state,
-  openButton: loadSimulationButton,
+  openButton: document.querySelector("#open-import"),
   fileInput: document.querySelector("#import-file"),
   dialog: document.querySelector("#import-dialog"),
-  copy: pt.importSimulation,
   render,
 });

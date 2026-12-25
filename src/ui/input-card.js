@@ -5,7 +5,7 @@ import { INCOME_TYPES, MEAL_ALLOWANCE_PAYMENT_METHODS } from "../domain/proposal
 import { getMealTaxFreeDailyLimit } from "../data/meal-allowance-pt.js";
 import { socialSecurityPt } from "../data/social-security-pt.js";
 import { formatMessage } from "../i18n/format-message.js";
-import { pt } from "../i18n/pt.js";
+import { getMessages } from "../i18n/language.js";
 import { formatMoney, formatPercent } from "./format.js";
 import { fractionToPercent, PERCENT_SCALE } from "./form-values.js";
 import { escapeHtml } from "./html.js";
@@ -27,7 +27,7 @@ const numberInput = (name, value, limits, unit = "", disabled = false) => {
 // attribute tells the form to convert typed values back before storing them.
 const percentInput = (name, fraction, limits, disabled) => {
   const limit = limits[name];
-  return withUnit(`<input name="${name}" type="number" data-scale="${PERCENT_SCALE}" min="${fractionToPercent(limit.min)}" max="${fractionToPercent(limit.max)}" step="0.01" value="${fractionToPercent(fraction)}"${disabled ? " disabled" : ""}>`, pt.units.percent);
+  return withUnit(`<input name="${name}" type="number" data-scale="${PERCENT_SCALE}" min="${fractionToPercent(limit.min)}" max="${fractionToPercent(limit.max)}" step="0.01" value="${fractionToPercent(fraction)}"${disabled ? " disabled" : ""}>`, getMessages().units.percent);
 };
 
 const field = (label, input, className = "") => `<label${className ? ` class="${className}"` : ""}>${label}${input}</label>`;
@@ -43,30 +43,31 @@ const readOnlyField = (label, value) => field(label, `<output class="read-only-v
  * @param {object} [result] - The proposal's result from calculateProposal, for the item totals.
  */
 export function renderInputCard(form, proposal, result) {
+  const copy = getMessages();
   // Re-rendering from state keeps the dynamic rows and their values in sync after every change.
   const itemTotals = annualItemTotals(result);
   const limits = getProposalLimits(proposal);
   // The tax regime comes right after the name: the household situation applies to every amount below.
   form.innerHTML = `
-    ${editorRow("proposal", pt.editorGroups.proposal, fieldGrid(field(pt.proposal.name, `<input name="name" type="text" autocomplete="off" value="${escapeHtml(proposal.name)}">`)))}
-    ${editorRow("tax-regime", pt.editorGroups.taxRegime, fieldGrid(taxRegimeFields(proposal, limits)), pt.editorGroups.taxRegimeDescription)}
-    ${editorRow("base-salary", pt.editorGroups.baseSalary, fieldGrid(`
-      ${field(pt.proposal.baseSalary, numberInput("baseSalary", proposal.baseSalary, limits, pt.units.euro))}
-      ${field(pt.proposal.salaryMonths, numberInput("salaryMonths", proposal.salaryMonths, limits))}
+    ${editorRow("proposal", copy.editorGroups.proposal, fieldGrid(field(copy.proposal.name, `<input name="name" type="text" autocomplete="off" value="${escapeHtml(proposal.name)}">`)))}
+    ${editorRow("tax-regime", copy.editorGroups.taxRegime, fieldGrid(taxRegimeFields(proposal, limits)), copy.editorGroups.taxRegimeDescription)}
+    ${editorRow("base-salary", copy.editorGroups.baseSalary, fieldGrid(`
+      ${field(copy.proposal.baseSalary, numberInput("baseSalary", proposal.baseSalary, limits, copy.units.euro))}
+      ${field(copy.proposal.salaryMonths, numberInput("salaryMonths", proposal.salaryMonths, limits))}
     `))}
-    ${editorRow("meal-allowance", pt.editorGroups.mealAllowance, fieldGrid(mealAllowanceFields(proposal, limits)))}
-    ${editorRow("income", pt.sections.income, `
+    ${editorRow("meal-allowance", copy.editorGroups.mealAllowance, fieldGrid(mealAllowanceFields(proposal, limits)))}
+    ${editorRow("income", copy.sections.income, `
       <div id="income-items" class="item-list">
-        ${proposal.incomeItems.map((item) => renderIncomeItem(item, itemTotals)).join("") || emptyState(pt.sections.incomeEmpty)}
+        ${proposal.incomeItems.map((item) => renderIncomeItem(item, itemTotals)).join("") || emptyState(copy.sections.incomeEmpty)}
       </div>
-      <button class="add-row" type="button" data-action="add-income">+ ${pt.income.add}</button>
-    `, pt.sections.incomeDescription)}
-    ${editorRow("deductions", pt.sections.deductions, `
+      <button class="add-row" type="button" data-action="add-income">+ ${copy.income.add}</button>
+    `, copy.sections.incomeDescription)}
+    ${editorRow("deductions", copy.sections.deductions, `
       <div id="deduction-items" class="item-list">
-        ${proposal.deductionItems.map((item) => renderDeductionItem(item, itemTotals)).join("") || emptyState(pt.sections.deductionsEmpty)}
+        ${proposal.deductionItems.map((item) => renderDeductionItem(item, itemTotals)).join("") || emptyState(copy.sections.deductionsEmpty)}
       </div>
-      <button class="add-row" type="button" data-action="add-deduction">+ ${pt.deduction.add}</button>
-    `, pt.deduction.note)}
+      <button class="add-row" type="button" data-action="add-deduction">+ ${copy.deduction.add}</button>
+    `, copy.deduction.note)}
   `;
 }
 
@@ -85,18 +86,19 @@ export function updateItemTotals(form, result) {
 }
 
 function mealAllowanceFields(proposal, limits) {
+  const copy = getMessages();
   const taxFreeDailyLimit = getMealTaxFreeDailyLimit(proposal.mealAllowancePaymentMethod);
   return `
-    ${field(pt.proposal.mealAllowanceDaily, numberInput("mealAllowanceDaily", proposal.mealAllowanceDaily, limits, pt.units.euro))}
-    ${field(pt.proposal.mealAllowanceMonths, numberInput("mealAllowanceMonths", proposal.mealAllowanceMonths, limits))}
+    ${field(copy.proposal.mealAllowanceDaily, numberInput("mealAllowanceDaily", proposal.mealAllowanceDaily, limits, copy.units.euro))}
+    ${field(copy.proposal.mealAllowanceMonths, numberInput("mealAllowanceMonths", proposal.mealAllowanceMonths, limits))}
     <div class="field-row">
       ${renderSegmentedControl({
         name: "mealAllowancePaymentMethod",
-        legend: pt.proposal.mealAllowancePaymentMethod,
-        choices: MEAL_ALLOWANCE_PAYMENT_METHODS.map((method) => [method, pt.mealAllowancePaymentMethod[method]]),
+        legend: copy.proposal.mealAllowancePaymentMethod,
+        choices: MEAL_ALLOWANCE_PAYMENT_METHODS.map((method) => [method, copy.mealAllowancePaymentMethod[method]]),
         selectedValue: proposal.mealAllowancePaymentMethod,
       })}
-      ${readOnlyField(pt.proposal.mealTaxFreeDailyLimit, formatMessage(pt.proposal.mealTaxFreeDailyLimitValue, { limit: formatMoney(taxFreeDailyLimit) }))}
+      ${readOnlyField(copy.proposal.mealTaxFreeDailyLimit, formatMessage(copy.proposal.mealTaxFreeDailyLimitValue, { limit: formatMoney(taxFreeDailyLimit) }))}
     </div>
   `;
 }
@@ -105,16 +107,17 @@ function mealAllowanceFields(proposal, limits) {
 // rate is statutory and the same for all proposals, so it is stated here for context but cannot be
 // edited. Tables defined without dependants keep the dependants field disabled at zero.
 function taxRegimeFields(proposal, limits) {
+  const copy = getMessages();
   const socialSecurityRate = `<strong>${formatPercent(socialSecurityPt.employeeRate)}</strong>`;
   const acceptsDependents = limits.irsDependents.max > 0;
   return `
     <div class="field-row">
       ${irsTableField(proposal.irsTableId)}
-      ${field(pt.proposal.irsDependents, numberInput("irsDependents", proposal.irsDependents, limits, "", !acceptsDependents), "irs-dependents-field")}
+      ${field(copy.proposal.irsDependents, numberInput("irsDependents", proposal.irsDependents, limits, "", !acceptsDependents), "irs-dependents-field")}
     </div>
-    <label class="toggle-row toggle-field"><input name="rnhEnabled" type="checkbox"${proposal.rnhEnabled ? " checked" : ""}>${pt.proposal.rnhEnabled}</label>
-    ${field(pt.proposal.rnhLimit, percentInput("rnhLimit", proposal.rnhLimit, limits, !proposal.rnhEnabled))}
-    <p class="field-note">${formatMessage(pt.proposal.socialSecurityRate, { rate: socialSecurityRate })}</p>
+    <label class="toggle-row toggle-field"><input name="rnhEnabled" type="checkbox"${proposal.rnhEnabled ? " checked" : ""}>${copy.proposal.rnhEnabled}</label>
+    ${field(copy.proposal.rnhLimit, percentInput("rnhLimit", proposal.rnhLimit, limits, !proposal.rnhEnabled))}
+    <p class="field-note">${formatMessage(copy.proposal.socialSecurityRate, { rate: socialSecurityRate })}</p>
   `;
 }
 
@@ -122,13 +125,14 @@ function taxRegimeFields(proposal, limits) {
 // selected table's brackets. The label is linked by id, because wrapping the button in it would
 // add the button's name to the list's accessible name.
 function irsTableField(selectedTableId) {
+  const copy = getMessages();
   const options = irsPt.tables.map((table) => [table.id, irsTableLabel(table)]);
   return `
     <div class="labelled-control irs-table-field">
-      <label for="${IRS_TABLE_SELECT_ID}">${pt.proposal.irsTable}</label>
+      <label for="${IRS_TABLE_SELECT_ID}">${copy.proposal.irsTable}</label>
       <div class="control-with-action">
         ${select("irsTableId", selectedTableId, options, IRS_TABLE_SELECT_ID)}
-        <button type="button" class="secondary icon-button" data-action="show-irs-table" aria-haspopup="dialog" aria-label="${pt.proposal.irsTableDetails}" title="${pt.proposal.irsTableDetails}">${INFO_ICON}</button>
+        <button type="button" class="secondary icon-button" data-action="show-irs-table" aria-haspopup="dialog" aria-label="${copy.proposal.irsTableDetails}" title="${copy.proposal.irsTableDetails}">${INFO_ICON}</button>
       </div>
     </div>
   `;
@@ -136,21 +140,22 @@ function irsTableField(selectedTableId) {
 
 // Renders one additional-income row and its applicable calculation controls.
 function renderIncomeItem(item, itemTotals) {
+  const copy = getMessages();
   return `
     <fieldset class="entry-row" data-kind="income" data-id="${escapeHtml(item.id)}">
-      <legend>${pt.income.legend}</legend>
+      <legend>${copy.income.legend}</legend>
       <div class="entry-main-grid">
-        ${field(pt.income.type, select("type", item.type, INCOME_TYPES.map((type) => [type, pt.incomeTypes[type]])))}
-        ${field(pt.income.label, `<input name="label" type="text" placeholder="${pt.income.labelPlaceholder}" value="${escapeHtml(item.label)}">`)}
-        ${field(pt.income.calculation, select("calculationMode", item.calculationMode, [["fixed", pt.calculationModes.fixed], ["baseSalaryPercentage", pt.calculationModes.baseSalaryPercentage], ["monthlyBaseSalaryPercentage", pt.calculationModes.monthlyBaseSalaryPercentage], ["familyMember", pt.calculationModes.familyMember]]))}
+        ${field(copy.income.type, select("type", item.type, INCOME_TYPES.map((type) => [type, copy.incomeTypes[type]])))}
+        ${field(copy.income.label, `<input name="label" type="text" placeholder="${copy.income.labelPlaceholder}" value="${escapeHtml(item.label)}">`)}
+        ${field(copy.income.calculation, select("calculationMode", item.calculationMode, [["fixed", copy.calculationModes.fixed], ["baseSalaryPercentage", copy.calculationModes.baseSalaryPercentage], ["monthlyBaseSalaryPercentage", copy.calculationModes.monthlyBaseSalaryPercentage], ["familyMember", copy.calculationModes.familyMember]]))}
         ${incomeCalculationFields(item)}
-        ${field(pt.income.payments, numberInput("payments", item.payments, INCOME_ITEM_LIMITS))}
+        ${field(copy.income.payments, numberInput("payments", item.payments, INCOME_ITEM_LIMITS))}
       </div>
       <div class="entry-options">
-        <label class="toggle-row"><input name="subjectToIrs" type="checkbox"${item.subjectToIrs ? " checked" : ""}>${pt.income.irs}</label>
-        <label class="toggle-row"><input name="subjectToSs" type="checkbox"${item.subjectToSs ? " checked" : ""}>${pt.income.ss}</label>
-        ${itemTotal(pt.income.annualTotal, item.id, itemTotals)}
-        <button type="button" class="text-button danger" data-action="remove-income">${pt.income.remove}</button>
+        <label class="toggle-row"><input name="subjectToIrs" type="checkbox"${item.subjectToIrs ? " checked" : ""}>${copy.income.irs}</label>
+        <label class="toggle-row"><input name="subjectToSs" type="checkbox"${item.subjectToSs ? " checked" : ""}>${copy.income.ss}</label>
+        ${itemTotal(copy.income.annualTotal, item.id, itemTotals)}
+        <button type="button" class="text-button danger" data-action="remove-income">${copy.income.remove}</button>
       </div>
     </fieldset>
   `;
@@ -158,40 +163,42 @@ function renderIncomeItem(item, itemTotals) {
 
 // Shows only the fields needed by the selected income calculation mode.
 function incomeCalculationFields(item) {
+  const copy = getMessages();
   if (item.calculationMode === "baseSalaryPercentage") {
-    return field(pt.income.annualRate, numberInput("amount", item.amount, INCOME_ITEM_LIMITS, pt.units.percent));
+    return field(copy.income.annualRate, numberInput("amount", item.amount, INCOME_ITEM_LIMITS, copy.units.percent));
   }
   if (item.calculationMode === "monthlyBaseSalaryPercentage") {
-    return field(pt.income.monthlyRate, numberInput("amount", item.amount, INCOME_ITEM_LIMITS, pt.units.percent));
+    return field(copy.income.monthlyRate, numberInput("amount", item.amount, INCOME_ITEM_LIMITS, copy.units.percent));
   }
   if (item.calculationMode === "familyMember") {
-    return `${field(pt.income.memberAmount, numberInput("amount", item.amount, INCOME_ITEM_LIMITS, pt.units.euro))}${field(pt.income.familyMembers, numberInput("familyMembers", item.familyMembers, INCOME_ITEM_LIMITS))}`;
+    return `${field(copy.income.memberAmount, numberInput("amount", item.amount, INCOME_ITEM_LIMITS, copy.units.euro))}${field(copy.income.familyMembers, numberInput("familyMembers", item.familyMembers, INCOME_ITEM_LIMITS))}`;
   }
-  return field(pt.income.amount, numberInput("amount", item.amount, INCOME_ITEM_LIMITS, pt.units.euro));
+  return field(copy.income.amount, numberInput("amount", item.amount, INCOME_ITEM_LIMITS, copy.units.euro));
 }
 
 // Renders one deduction row, including the extra fields required for family insurance.
 function renderDeductionItem(item, itemTotals) {
+  const copy = getMessages();
   const isFamily = item.calculationMode === "healthInsuranceFamily";
   const amountField = item.calculationMode === "baseSalaryPercentage"
-    ? field(pt.deduction.rate, numberInput("amount", item.amount, DEDUCTION_ITEM_LIMITS, pt.units.percent))
-    : field(pt.deduction.amount, numberInput("amount", item.amount, DEDUCTION_ITEM_LIMITS, pt.units.euro));
+    ? field(copy.deduction.rate, numberInput("amount", item.amount, DEDUCTION_ITEM_LIMITS, copy.units.percent))
+    : field(copy.deduction.amount, numberInput("amount", item.amount, DEDUCTION_ITEM_LIMITS, copy.units.euro));
   const calculationFields = isFamily
-    ? `${field(pt.deduction.memberAmount, numberInput("amount", item.amount, DEDUCTION_ITEM_LIMITS, pt.units.euro))}${field(pt.deduction.dependentAmount, numberInput("dependentAmount", item.dependentAmount, DEDUCTION_ITEM_LIMITS, pt.units.euro))}${field(pt.deduction.dependents, numberInput("dependents", item.dependents, DEDUCTION_ITEM_LIMITS))}`
+    ? `${field(copy.deduction.memberAmount, numberInput("amount", item.amount, DEDUCTION_ITEM_LIMITS, copy.units.euro))}${field(copy.deduction.dependentAmount, numberInput("dependentAmount", item.dependentAmount, DEDUCTION_ITEM_LIMITS, copy.units.euro))}${field(copy.deduction.dependents, numberInput("dependents", item.dependents, DEDUCTION_ITEM_LIMITS))}`
     : amountField;
 
   return `
     <fieldset class="entry-row" data-kind="deduction" data-id="${escapeHtml(item.id)}">
-      <legend>${pt.deduction.legend}</legend>
+      <legend>${copy.deduction.legend}</legend>
       <div class="entry-main-grid">
-        ${field(pt.deduction.label, `<input name="label" type="text" placeholder="${pt.deduction.labelPlaceholder}" value="${escapeHtml(item.label)}">`)}
-        ${field(pt.deduction.calculation, select("calculationMode", item.calculationMode, [["fixed", pt.calculationModes.fixed], ["baseSalaryPercentage", pt.calculationModes.baseSalaryPercentage], ["healthInsuranceFamily", pt.calculationModes.healthInsuranceFamily]]))}
+        ${field(copy.deduction.label, `<input name="label" type="text" placeholder="${copy.deduction.labelPlaceholder}" value="${escapeHtml(item.label)}">`)}
+        ${field(copy.deduction.calculation, select("calculationMode", item.calculationMode, [["fixed", copy.calculationModes.fixed], ["baseSalaryPercentage", copy.calculationModes.baseSalaryPercentage], ["healthInsuranceFamily", copy.calculationModes.healthInsuranceFamily]]))}
         ${calculationFields}
-        ${field(pt.deduction.payments, numberInput("payments", item.payments, DEDUCTION_ITEM_LIMITS))}
+        ${field(copy.deduction.payments, numberInput("payments", item.payments, DEDUCTION_ITEM_LIMITS))}
       </div>
       <div class="entry-options">
-        ${itemTotal(pt.deduction.annualTotal, item.id, itemTotals)}
-        <button type="button" class="text-button danger" data-action="remove-deduction">${pt.deduction.remove}</button>
+        ${itemTotal(copy.deduction.annualTotal, item.id, itemTotals)}
+        <button type="button" class="text-button danger" data-action="remove-deduction">${copy.deduction.remove}</button>
       </div>
     </fieldset>
   `;

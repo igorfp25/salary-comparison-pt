@@ -5,8 +5,7 @@ import { pt } from "../../src/i18n/pt.js";
 import { createExportDialog } from "../../src/ui/export-dialog.js";
 
 // Provides the elements the dialog looks up after rendering, with only the behaviour it uses.
-function createDialogDouble() {
-  const listeners = new Map();
+function createElements(listeners) {
   const element = (id, properties = {}) => ({
     id,
     hidden: false,
@@ -35,27 +34,45 @@ function createDialogDouble() {
     elements["#export-password"].value = "";
     elements["#export-password-confirmation"].value = "";
   };
-  const dialog = {
-    innerHTML: "",
-    open: false,
-    querySelector: (selector) => elements[selector],
-    showModal() {
-      dialog.open = true;
-    },
-    close() {
-      dialog.open = false;
-    },
-  };
-  // Calls the listener registered on an element and returns its result, so async handlers can be awaited.
-  const dispatch = (id, name, event = {}) => listeners.get(`${id}:${name}`)(event);
-  return { dialog, elements, dispatch };
+  return elements;
 }
 
-function openDialog() {
+// Like in the browser, rendering the dialog replaces its elements, so `elements` is always the
+// current form's.
+function createDialogDouble() {
+  const listeners = new Map();
+  let markup = "";
+  const double = {
+    elements: {},
+    dialog: {
+      open: false,
+      get innerHTML() {
+        return markup;
+      },
+      set innerHTML(html) {
+        markup = html;
+        listeners.clear();
+        double.elements = createElements(listeners);
+      },
+      querySelector: (selector) => double.elements[selector],
+      showModal() {
+        double.dialog.open = true;
+      },
+      close() {
+        double.dialog.open = false;
+      },
+    },
+    // Calls the listener registered on an element and returns its result, so async handlers can be awaited.
+    dispatch: (id, name, event = {}) => listeners.get(`${id}:${name}`)(event),
+  };
+  return double;
+}
+
+function openDialog(onSubmit = async () => {}) {
   const double = createDialogDouble();
-  const exportDialog = createExportDialog(double.dialog, pt.exportSimulation);
-  exportDialog.open();
-  return { ...double, exportDialog };
+  double.exportDialog = createExportDialog(double.dialog, onSubmit);
+  double.exportDialog.open();
+  return double;
 }
 
 function setPasswordProtection({ elements, dispatch }, enabled) {
@@ -90,14 +107,15 @@ test("password fields are shown and required only while password protection is s
 
 test("reopening the export dialog clears the password and hides its fields again", () => {
   const dialogDouble = openDialog();
-  const { dialog, elements, dispatch, exportDialog } = dialogDouble;
+  const { dialog, dispatch, exportDialog } = dialogDouble;
   setPasswordProtection(dialogDouble, true);
-  elements["#export-password"].value = "a-long-password";
+  dialogDouble.elements["#export-password"].value = "a-long-password";
 
   dispatch("cancel-export", "click");
   assert.equal(dialog.open, false);
 
   exportDialog.open();
+  const { elements } = dialogDouble;
   assert.equal(dialog.open, true);
   assert.equal(elements["#encrypt-export"].checked, false);
   assert.equal(elements["#export-password"].value, "");
@@ -106,21 +124,20 @@ test("reopening the export dialog clears the password and hides its fields again
 });
 
 test("the export receives a password only when password protection is selected", async () => {
-  const dialogDouble = openDialog();
-  const { elements, dispatch, exportDialog } = dialogDouble;
   const submissions = [];
-  exportDialog.onSubmit(async (values) => {
+  const dialogDouble = openDialog(async (values) => {
     submissions.push(values);
   });
 
   // A password typed while protection is off is not used.
-  elements["#export-password"].value = "typed-but-unused";
-  await dispatch("export-form", "submit", submitEvent);
+  dialogDouble.elements["#export-password"].value = "typed-but-unused";
+  await dialogDouble.dispatch("export-form", "submit", submitEvent);
 
+  dialogDouble.exportDialog.open();
   setPasswordProtection(dialogDouble, true);
-  elements["#export-password"].value = "a-long-password";
-  elements["#export-password-confirmation"].value = "a-long-password";
-  await dispatch("export-form", "submit", submitEvent);
+  dialogDouble.elements["#export-password"].value = "a-long-password";
+  dialogDouble.elements["#export-password-confirmation"].value = "a-long-password";
+  await dialogDouble.dispatch("export-form", "submit", submitEvent);
 
   assert.deepEqual(submissions, [
     { password: null, passwordConfirmation: "" },
@@ -128,24 +145,37 @@ test("the export receives a password only when password protection is selected",
   ]);
 });
 
+test("a finished export closes the dialog and leaves no password in its form", async () => {
+  const dialogDouble = openDialog();
+  const { dialog, elements, dispatch } = dialogDouble;
+  setPasswordProtection(dialogDouble, true);
+  elements["#export-password"].value = "a-long-password";
+  elements["#export-password-confirmation"].value = "a-long-password";
+
+  await dispatch("export-form", "submit", submitEvent);
+
+  assert.equal(dialog.open, false);
+  assert.equal(elements["#export-password"].value, "");
+  assert.equal(elements["#export-password-confirmation"].value, "");
+});
+
 test("export failures are explained inside the dialog and the download button works again", async () => {
-  const { elements, dispatch, exportDialog } = openDialog();
-  exportDialog.onSubmit(async () => {
+  const { dialog, elements, dispatch } = openDialog(async () => {
     throw new Error(pt.exportSimulation.passwordMismatch);
   });
 
   await dispatch("export-form", "submit", submitEvent);
 
+  assert.equal(dialog.open, true);
   assert.equal(elements["#export-error"].hidden, false);
   assert.equal(elements["#export-error"].textContent, pt.exportSimulation.passwordMismatch);
   assert.equal(elements["#submit-export"].disabled, false);
 });
 
 test("a second submission while an export is still being prepared is ignored", async () => {
-  const { elements, dispatch, exportDialog } = openDialog();
   let calls = 0;
   let finishExport;
-  exportDialog.onSubmit(() => {
+  const { elements, dispatch } = openDialog(() => {
     calls += 1;
     return new Promise((resolve) => {
       finishExport = resolve;

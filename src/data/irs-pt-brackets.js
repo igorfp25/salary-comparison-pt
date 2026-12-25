@@ -27,9 +27,11 @@
  * Updating the tables when a new despacho is published:
  * 1. Update `year`, `legalSource` and `effectiveFrom`.
  * 2. Copy every row of every table, including the effective rate column, and each description word
- *    for word: descriptions are shown to users as published.
- * 3. Check `largeFamilyRule` and `defaultTableId` against the new despacho.
- * 4. Run `npm test`.
+ *    for word: the Portuguese interface shows descriptions as published.
+ * 3. Translate each description that changed in the other languages of src/i18n, where
+ *    `irsTable.officialText` lists the translations by official text.
+ * 4. Check `largeFamilyRule` and `defaultTableId` against the new despacho.
+ * 5. Run `npm test`.
  */
 export const irsPt = {
   year: 2026,

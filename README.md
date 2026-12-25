@@ -1,6 +1,6 @@
 # Salary Comparison PT
 
-A static web app for comparing salary proposals for employees in Portugal.
+A static web app for comparing salary proposals for employees in Portugal. The interface is available in Portuguese, the default, and in English; the selector at the top of the page switches between them.
 
 ## Running locally
 
@@ -35,15 +35,15 @@ Only the files the page needs are published: `index.html`, `styles.css` and the 
 - `src/data/`: versioned tables for IRS (personal income tax) withholding, the meal allowance and Social Security.
 - `src/domain/`: proposal, income and deduction models, and the limits of the numeric fields.
 - `src/ui/`: interface rendering (proposal tabs, editor, results, dialogs).
-- `src/features/`, `src/import/`, `src/export/`, `src/simulation/`: importing and exporting simulations, including local encryption.
-- `src/i18n/pt.js`: all interface text, in Portuguese, ready for future translations.
+- `src/features/`, `src/import/`, `src/export/`, `src/simulation/`: importing and exporting simulations, including local encryption, and switching the language.
+- `src/i18n/`: all interface text, in Portuguese (`pt.js`) and English (`en.js`), and the active language (`language.js`).
 - `docs/architecture.md`: the proposed architecture and the product's evolution.
 - `docs/privacy.md`: the technical privacy and no-persistence policy.
 
 ## Privacy
 
 The app uses no backend, accounts, cookies, analytics, `localStorage` or `sessionStorage`.
-The values you enter stay only in the page's temporary state, in memory, and disappear when you reload or close the tab.
+The values you enter stay only in the page's temporary state, in memory, and disappear when you reload or close the tab. The chosen language is not stored either, so the page always opens in Portuguese.
 
 You can save all visible proposals to a local JSON file. The app shows a sensitive-data warning before exporting and can protect the file with a password, which is not stored.
 

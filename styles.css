@@ -161,6 +161,16 @@ h3 {
   gap: 8px;
 }
 
+/* As small as the toggles of the detail tables, and only as wide as its options. It has no label
+   around it to take its typography from. */
+.language-select {
+  width: auto;
+  min-height: 32px;
+  padding: 4px 6px;
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
 .privacy-chip {
   display: inline-flex;
   align-items: center;
@@ -1172,6 +1182,11 @@ dialog h2 {
 
   .app-actions {
     justify-content: flex-start;
+  }
+
+  /* The buttons go last, so the language selector sits beside the privacy chip, not alone on a row. */
+  .app-actions button {
+    order: 1;
   }
 
   .panel-header,

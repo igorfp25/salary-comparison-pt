@@ -1,14 +1,18 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { afterEach } from "node:test";
 
 import { calculateProposal } from "../../src/calculator.js";
 import { irsPt } from "../../src/data/irs-pt-brackets.js";
 import { PROPOSAL_LIMITS } from "../../src/domain/constraints.js";
 import { createDeductionItem, createIncomeItem, createProposal } from "../../src/domain/proposal.js";
+import { en } from "../../src/i18n/en.js";
+import { setLanguage } from "../../src/i18n/language.js";
 import { pt } from "../../src/i18n/pt.js";
 import { formatMoney } from "../../src/ui/format.js";
 import { irsTableLabel } from "../../src/ui/irs-table-display.js";
 import { renderInputCard, updateItemTotals } from "../../src/ui/input-card.js";
+
+afterEach(() => setLanguage("pt"));
 
 function render(proposal, result) {
   const form = { innerHTML: "" };
@@ -184,4 +188,22 @@ test("the dependants field follows what the proposal's withholding table accepts
   assert.match(html("II", 1), /name="irsDependents" type="number" min="1" max="20" step="1" value="1">/);
   // Tabela IV has no dependants, so the field stays at zero and cannot be edited.
   assert.match(html("IV", 0), /name="irsDependents" type="number" min="0" max="0" step="1" value="0" disabled>/);
+});
+
+test("the editor follows the active language", () => {
+  setLanguage("en");
+  const html = render({
+    ...createProposal("Offer"),
+    incomeItems: [createIncomeItem("carAllowance")],
+    deductionItems: [createDeductionItem()],
+  });
+
+  for (const title of [en.editorGroups.proposal, en.editorGroups.baseSalary, en.editorGroups.mealAllowance, en.editorGroups.taxRegime, en.sections.income, en.sections.deductions]) {
+    assert.ok(html.includes(`>${title}</h3>`), title);
+  }
+  assert.ok(html.includes(">Table III - Married, single earner</option>"));
+  assert.ok(html.includes("€10.46 per day"));
+  assert.ok(html.includes("Social Security: <strong>11%</strong>"));
+  assert.ok(html.includes(`>${en.incomeTypes.carAllowance}</option>`));
+  assert.ok(html.includes(`placeholder="${en.deduction.labelPlaceholder}"`));
 });

@@ -25,13 +25,13 @@ test("proposal factories create independent proposals and item defaults", () => 
   assert.equal(deduction.payments, 12);
 });
 
-test("cloning a proposal creates new identifiers for the proposal and its items", () => {
+test("cloning a proposal keeps its name and creates new identifiers for the proposal and its items", () => {
   const proposal = createProposal("Original");
   proposal.incomeItems = [createIncomeItem("carAllowance")];
   proposal.deductionItems = [createDeductionItem()];
-  const clone = cloneProposal(proposal, "Copy");
+  const clone = cloneProposal(proposal);
 
-  assert.equal(clone.name, "Copy");
+  assert.equal(clone.name, "Original");
   assert.notEqual(clone.id, proposal.id);
   assert.notEqual(clone.incomeItems[0].id, proposal.incomeItems[0].id);
   assert.notEqual(clone.deductionItems[0].id, proposal.deductionItems[0].id);
@@ -51,7 +51,7 @@ test("new proposals have the RNH cap turned off, with the statutory 20% limit re
 
 test("cloning a proposal keeps its own RNH settings", () => {
   const proposal = { ...createProposal("Original"), rnhEnabled: true, rnhLimit: 0.15 };
-  const clone = cloneProposal(proposal, "Copy");
+  const clone = cloneProposal(proposal);
 
   assert.equal(clone.rnhEnabled, true);
   assert.equal(clone.rnhLimit, 0.15);
@@ -66,7 +66,7 @@ test("new proposals use the default withholding table, Tabela I, without dependa
 
 test("cloning a proposal keeps its withholding table and dependants", () => {
   const proposal = { ...createProposal("Original"), irsTableId: "III", irsDependents: 2 };
-  const clone = cloneProposal(proposal, "Copy");
+  const clone = cloneProposal(proposal);
 
   assert.equal(clone.irsTableId, "III");
   assert.equal(clone.irsDependents, 2);
