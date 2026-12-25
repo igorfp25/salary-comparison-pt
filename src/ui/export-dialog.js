@@ -15,6 +15,10 @@ export function createExportDialog(dialog, onSubmit) {
   // produces exactly one download.
   let submitting = false;
 
+  // The closed dialog stays in the page, so its form must not keep the password. This event also
+  // covers the Cancel button and the Escape key.
+  dialog.addEventListener("close", () => dialog.querySelector("#export-form").reset());
+
   return {
     open() {
       if (submitting) return;
@@ -52,8 +56,6 @@ export function createExportDialog(dialog, onSubmit) {
             password: encryptExport.checked ? password.value : null,
             passwordConfirmation: passwordConfirmation.value,
           });
-          // The closed dialog stays in the page, so its form must not keep the password.
-          form.reset();
           dialog.close();
         } catch (submissionError) {
           // Surface expected validation or encryption failures without closing the dialog.

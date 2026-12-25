@@ -41,6 +41,8 @@ function createElements(listeners) {
 // current form's.
 function createDialogDouble() {
   const listeners = new Map();
+  // The dialog itself is never replaced, so it keeps its listeners when it is rendered again.
+  const dialogListeners = new Map();
   let markup = "";
   const double = {
     elements: {},
@@ -55,11 +57,13 @@ function createDialogDouble() {
         double.elements = createElements(listeners);
       },
       querySelector: (selector) => double.elements[selector],
+      addEventListener: (name, listener) => dialogListeners.set(name, listener),
       showModal() {
         double.dialog.open = true;
       },
       close() {
         double.dialog.open = false;
+        dialogListeners.get("close")?.();
       },
     },
     // Calls the listener registered on an element and returns its result, so async handlers can be awaited.
@@ -121,6 +125,28 @@ test("reopening the export dialog clears the password and hides its fields again
   assert.equal(elements["#export-password"].value, "");
   assert.equal(elements["#password-fields"].hidden, true);
   assert.equal(elements["#export-password"].required, false);
+});
+
+test("closing the export dialog without exporting leaves no password in its form", () => {
+  const closings = {
+    "Cancel button": ({ dispatch }) => dispatch("cancel-export", "click"),
+    // The browser closes the dialog itself, without using any of its buttons.
+    "Escape key": ({ dialog }) => dialog.close(),
+  };
+
+  for (const [name, closeDialog] of Object.entries(closings)) {
+    const dialogDouble = openDialog();
+    const { dialog, elements } = dialogDouble;
+    setPasswordProtection(dialogDouble, true);
+    elements["#export-password"].value = "a-long-password";
+    elements["#export-password-confirmation"].value = "a-long-password";
+
+    closeDialog(dialogDouble);
+
+    assert.equal(dialog.open, false, name);
+    assert.equal(elements["#export-password"].value, "", name);
+    assert.equal(elements["#export-password-confirmation"].value, "", name);
+  }
 });
 
 test("the export receives a password only when password protection is selected", async () => {

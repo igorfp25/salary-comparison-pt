@@ -40,6 +40,7 @@ function createExportPage() {
       if (!elements.has(selector)) elements.set(selector, createElement());
       return elements.get(selector);
     },
+    addEventListener() {},
     showModal() {
       dialog.open = true;
     },

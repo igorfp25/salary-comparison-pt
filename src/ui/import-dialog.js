@@ -54,7 +54,11 @@ function promptForPassword(dialog) {
     const passwordInput = dialog.querySelector("#import-password");
     let password = null;
 
-    dialog.addEventListener("close", () => resolve(password), { once: true });
+    dialog.addEventListener("close", () => {
+      // The closed dialog stays in the page, so its form must not keep the password.
+      form.reset();
+      resolve(password);
+    }, { once: true });
     form.addEventListener("submit", (event) => {
       event.preventDefault();
       password = passwordInput.value;
