@@ -5,52 +5,62 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <!-- Browser-enforced privacy boundary: only same-origin assets load and no network connections are allowed. -->
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+    <!-- A page needs a title before its scripts run, so this one repeats the Portuguese title of src/i18n/pt.js. -->
     <title>Comparador de Salário PT</title>
     <link rel="stylesheet" href="styles.css">
   </head>
   <body>
+    <!--
+      The page's text is in src/i18n, never here. src/ui/static-text.js fills in the message each element
+      names: data-i18n for its content, data-i18n-label for its accessible name.
+    -->
     <main class="app-shell">
       <header class="app-header">
         <div class="app-brand">
           <span class="app-brand-mark" aria-hidden="true">€</span>
           <div>
-            <p class="eyebrow">Portugal</p>
-            <h1>Comparador salarial</h1>
+            <p class="eyebrow" data-i18n="page.country"></p>
+            <h1 data-i18n="page.heading"></h1>
           </div>
         </div>
         <div class="app-actions">
           <span class="privacy-chip">
             <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>
-            Dados apenas neste navegador
+            <span data-i18n="page.privacyChip"></span>
           </span>
           <button id="open-import" type="button" class="secondary">
             <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 15V4"></path><path d="m7 9 5-5 5 5"></path><path d="M5 15v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"></path></svg>
-            <span class="button-label"></span>
+            <span data-i18n="importSimulation.button"></span>
           </button>
           <button id="open-export" type="button" class="secondary">
             <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 4v11"></path><path d="m7 10 5 5 5-5"></path><path d="M5 15v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"></path></svg>
-            <span class="button-label"></span>
+            <span data-i18n="exportSimulation.button"></span>
           </button>
           <input id="import-file" type="file" accept="application/json,.json" hidden>
+          <!-- Autocomplete is off so that browsers do not restore an earlier choice on reload, when the page is back in Portuguese. -->
+          <select id="language-select" class="language-select" data-i18n-label="language.label" autocomplete="off"></select>
         </div>
       </header>
 
-      <section id="summary-results" class="summary-section" aria-label="Resumo dos resultados"></section>
+      <section id="summary-results" class="summary-section" data-i18n-label="results.summary.label"></section>
 
       <section id="configuration-panel" class="panel configuration-panel" aria-labelledby="configuration-title">
         <div class="configuration-header">
           <header class="panel-header">
             <div>
-              <h2 id="configuration-title">Configuração da proposta</h2>
-              <p>Selecione uma proposta e atualize os respetivos valores. Os resultados acima atualizam ao escrever.</p>
+              <h2 id="configuration-title" data-i18n="configuration.title"></h2>
+              <p data-i18n="configuration.description"></p>
             </div>
             <div class="toolbar">
-              <button id="duplicate-proposal" type="button">Duplicar proposta</button>
-              <button id="remove-proposal" type="button" class="secondary">Remover</button>
-              <button id="toggle-configuration" type="button" class="secondary" aria-controls="configuration-content" aria-expanded="true">Ocultar configuração</button>
+              <button id="duplicate-proposal" type="button" data-i18n="configuration.duplicate"></button>
+              <button id="remove-proposal" type="button" class="secondary" data-i18n="configuration.remove"></button>
+              <button id="toggle-configuration" type="button" class="secondary" aria-controls="configuration-content" aria-expanded="true">
+                <span id="hide-configuration-label" data-i18n="configuration.hide"></span>
+                <span id="show-configuration-label" data-i18n="configuration.show" hidden></span>
+              </button>
             </div>
           </header>
-          <div id="proposal-tabs" class="proposal-tabs" role="radiogroup" aria-label="Propostas"></div>
+          <div id="proposal-tabs" class="proposal-tabs" role="radiogroup" data-i18n-label="proposalTabs.label"></div>
         </div>
 
         <div id="configuration-content">
@@ -58,11 +68,11 @@
         </div>
       </section>
 
-      <section id="detailed-results" aria-label="Resultados detalhados"></section>
+      <section id="detailed-results" data-i18n-label="results.details.label"></section>
 
       <footer class="app-footer">
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>
-        <p>Os valores introduzidos são calculados apenas neste navegador. A aplicação não guarda dados, não usa cookies e não envia informação para servidores.</p>
+        <p data-i18n="page.privacyNote"></p>
       </footer>
     </main>
 

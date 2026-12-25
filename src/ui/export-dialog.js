@@ -1,14 +1,79 @@
+import { getMessages } from "../i18n/language.js";
+
 /**
- * Renders and manages the export dialog while keeping its copy injectable for future locales.
+ * Manages the export dialog. Its form is rendered each time it opens, so it always starts empty and
+ * in the active language.
  *
  * @param {HTMLDialogElement} dialog - The export dialog element.
- * @param {object} copy - Localised export copy.
- * @returns {{ open: () => void, close: () => void,
- *   onSubmit: (handler: (values: { password: string | null, passwordConfirmation: string }) => Promise<void>) => void }}
- *   Dialog controls; handler errors are shown inside the dialog.
+ * @param {(values: { password: string | null, passwordConfirmation: string }) => Promise<void>} onSubmit -
+ *   Runs the export. The dialog closes when it succeeds and shows the error when it fails.
+ * @returns {{ open: () => void }} Opens the dialog, unless an export is still in progress.
  */
-export function createExportDialog(dialog, copy) {
-  dialog.innerHTML = `
+export function createExportDialog(dialog, onSubmit) {
+  // Password derivation takes a noticeable moment, and the user can close the dialog meanwhile.
+  // Until the export ends, the form cannot be submitted or opened again, so one submission
+  // produces exactly one download.
+  let submitting = false;
+
+  // The closed dialog stays in the page, so its form must not keep the password. This event also
+  // covers the Cancel button and the Escape key.
+  dialog.addEventListener("close", () => dialog.querySelector("#export-form").reset());
+
+  return {
+    open() {
+      if (submitting) return;
+
+      const copy = getMessages().exportSimulation;
+      dialog.innerHTML = renderExportForm(copy);
+
+      const form = dialog.querySelector("#export-form");
+      const encryptExport = dialog.querySelector("#encrypt-export");
+      const passwordFields = dialog.querySelector("#password-fields");
+      const password = dialog.querySelector("#export-password");
+      const passwordConfirmation = dialog.querySelector("#export-password-confirmation");
+      const error = dialog.querySelector("#export-error");
+      const submitButton = dialog.querySelector("#submit-export");
+
+      encryptExport.addEventListener("change", () => {
+        passwordFields.hidden = !encryptExport.checked;
+        password.required = encryptExport.checked;
+        passwordConfirmation.required = encryptExport.checked;
+        error.hidden = true;
+      });
+
+      dialog.querySelector("#cancel-export").addEventListener("click", () => {
+        dialog.close();
+      });
+
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        if (submitting) return;
+        submitting = true;
+        submitButton.disabled = true;
+        error.hidden = true;
+        try {
+          await onSubmit({
+            password: encryptExport.checked ? password.value : null,
+            passwordConfirmation: passwordConfirmation.value,
+          });
+          dialog.close();
+        } catch (submissionError) {
+          // Surface expected validation or encryption failures without closing the dialog.
+          error.textContent = submissionError instanceof Error ? submissionError.message : copy.unknownError;
+          error.hidden = false;
+        } finally {
+          submitting = false;
+          submitButton.disabled = false;
+        }
+      });
+
+      dialog.showModal();
+    },
+  };
+}
+
+function renderExportForm(copy) {
+  return `
     <form id="export-form" method="dialog">
       <h2 id="export-dialog-title">${copy.title}</h2>
       <p class="sensitive-data-warning">
@@ -37,65 +102,4 @@ export function createExportDialog(dialog, copy) {
       </div>
     </form>
   `;
-
-  const form = dialog.querySelector("#export-form");
-  const encryptExport = dialog.querySelector("#encrypt-export");
-  const passwordFields = dialog.querySelector("#password-fields");
-  const password = dialog.querySelector("#export-password");
-  const passwordConfirmation = dialog.querySelector("#export-password-confirmation");
-  const error = dialog.querySelector("#export-error");
-  const submitButton = dialog.querySelector("#submit-export");
-
-  // Clears transient password and validation state before each dialog session.
-  function reset() {
-    form.reset();
-    passwordFields.hidden = true;
-    password.required = false;
-    passwordConfirmation.required = false;
-    error.hidden = true;
-  }
-
-  encryptExport.addEventListener("change", () => {
-    passwordFields.hidden = !encryptExport.checked;
-    password.required = encryptExport.checked;
-    passwordConfirmation.required = encryptExport.checked;
-    error.hidden = true;
-  });
-
-  dialog.querySelector("#cancel-export").addEventListener("click", () => {
-    dialog.close();
-  });
-
-  return {
-    open() {
-      reset();
-      dialog.showModal();
-    },
-    close() {
-      reset();
-      dialog.close();
-    },
-    onSubmit(handler) {
-      form.addEventListener("submit", async (event) => {
-        event.preventDefault();
-        // Password derivation takes a noticeable moment; block repeated submissions meanwhile
-        // so one click produces exactly one download.
-        if (submitButton.disabled) return;
-        submitButton.disabled = true;
-        error.hidden = true;
-        try {
-          await handler({
-            password: encryptExport.checked ? password.value : null,
-            passwordConfirmation: passwordConfirmation.value,
-          });
-        } catch (submissionError) {
-          // Surface expected validation or encryption failures without closing the dialog.
-          error.textContent = submissionError instanceof Error ? submissionError.message : copy.unknownError;
-          error.hidden = false;
-        } finally {
-          submitButton.disabled = false;
-        }
-      });
-    },
-  };
 }

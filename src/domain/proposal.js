@@ -107,18 +107,16 @@ export function createDeductionItem() {
 }
 
 /**
- * Copies a proposal under a new name, giving the copy and all of its items new IDs.
+ * Copies a proposal, giving the copy and all of its items new IDs.
  *
  * @param {object} proposal - The proposal to copy.
- * @param {string} name - Display name for the copy.
  * @returns {object} The independent copy.
  */
-export function cloneProposal(proposal, name) {
+export function cloneProposal(proposal) {
   // Nested items receive new IDs to avoid collisions with the source proposal in the UI.
   return {
     ...proposal,
     id: crypto.randomUUID(),
-    name,
     incomeItems: proposal.incomeItems.map((item) => ({ ...item, id: crypto.randomUUID() })),
     deductionItems: proposal.deductionItems.map((item) => ({ ...item, id: crypto.randomUUID() })),
   };

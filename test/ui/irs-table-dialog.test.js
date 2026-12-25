@@ -1,15 +1,18 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { afterEach } from "node:test";
 
 import { findIrsTable, irsPt } from "../../src/data/irs-pt-brackets.js";
+import { setLanguage } from "../../src/i18n/language.js";
 import { pt } from "../../src/i18n/pt.js";
 import { formatDate, formatMoney } from "../../src/ui/format.js";
-import { createIrsTableDialog, renderIrsTableDetails } from "../../src/ui/irs-table-dialog.js";
+import { openIrsTableDialog, renderIrsTableDetails } from "../../src/ui/irs-table-dialog.js";
 
 const copy = pt.irsTableDetails;
 
+afterEach(() => setLanguage("pt"));
+
 function render(tableId, dependents = 0) {
-  return renderIrsTableDetails(findIrsTable(tableId), dependents, copy);
+  return renderIrsTableDetails(findIrsTable(tableId), dependents);
 }
 
 // Splits the brackets table body into one chunk per row, in display order.
@@ -92,7 +95,7 @@ test("table text from the data is escaped", () => {
   const injected = "<img src=x onerror=alert(1)>";
   const table = { ...findIrsTable("I"), id: injected, description: injected };
 
-  const html = renderIrsTableDetails(table, 0, copy);
+  const html = renderIrsTableDetails(table, 0);
 
   assert.doesNotMatch(html, /<img/);
   assert.match(html, /&lt;img src=x/);
@@ -100,13 +103,25 @@ test("table text from the data is escaped", () => {
 
 test("opening the dialog shows the proposal's own table as a modal", () => {
   const dialog = { innerHTML: "", open: false, showModal() { this.open = true; } };
-  const irsTableDialog = createIrsTableDialog(dialog, copy);
 
-  irsTableDialog.open({ irsTableId: "VII", irsDependents: 0 });
+  openIrsTableDialog(dialog, { irsTableId: "VII", irsDependents: 0 });
   assert.equal(dialog.open, true);
   assert.match(dialog.innerHTML, /Tabela VII - Casado, único titular - Pessoa com deficiência/);
 
   // An unknown table is shown as the default one, which is the table the calculator uses.
-  irsTableDialog.open({ irsTableId: "XIV", irsDependents: 0 });
+  openIrsTableDialog(dialog, { irsTableId: "XIV", irsDependents: 0 });
   assert.match(dialog.innerHTML, /<h2 id="irs-table-dialog-title"[^>]*>Tabela I - /);
+});
+
+test("in English, the details translate the official text and format every figure the English way", () => {
+  setLanguage("en");
+  const html = render("I");
+  const [, formulaRow] = bracketRows(html);
+
+  assert.match(html, />Table I - Unmarried without dependants, or married with two earners<\/h2>/);
+  assert.ok(html.includes("<dt>Territory</dt><dd>Mainland Portugal</dd>"));
+  assert.ok(html.includes("<dt>In force since</dt><dd>1 January 2026</dd>"));
+  assert.deepEqual(cells(formulaRow), ["Up to €1,042.00", "12.50%", "12.50% × 2.60 × (1,273.85 − R)", "€21.43", "5.3%"]);
+  // The legal source keeps its official name, which is how users find it.
+  assert.ok(html.includes(`<dt>Source</dt><dd>${irsPt.legalSource}</dd>`));
 });

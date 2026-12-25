@@ -1,4 +1,4 @@
-import { pt } from "../i18n/pt.js";
+import { getMessages } from "../i18n/language.js";
 
 // Number of proposal colour tones defined in styles.css (.tone-0 to .tone-5).
 const TONE_COUNT = 6;
@@ -11,7 +11,7 @@ const TONE_COUNT = 6;
  * @returns {string} Unescaped display text.
  */
 export function proposalTitle(name) {
-  return typeof name === "string" && name.trim() !== "" ? name : pt.proposal.unnamed;
+  return typeof name === "string" && name.trim() !== "" ? name : getMessages().proposal.unnamed;
 }
 
 /**

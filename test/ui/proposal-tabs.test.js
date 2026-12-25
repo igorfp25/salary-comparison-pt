@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { afterEach } from "node:test";
 
+import { en } from "../../src/i18n/en.js";
+import { setLanguage } from "../../src/i18n/language.js";
 import { pt } from "../../src/i18n/pt.js";
 import { formatMoney } from "../../src/ui/format.js";
 import { renderProposalTabs } from "../../src/ui/proposal-tabs.js";
+
+afterEach(() => setLanguage("pt"));
 
 function render(results, selectedProposalId) {
   const container = { innerHTML: "" };
@@ -43,4 +47,12 @@ test("proposal tabs escape identifiers and names and name unnamed proposals", ()
   assert.match(html, /value="&quot;&gt;&lt;img src=x&gt;"/);
   assert.match(html, /&lt;b&gt;Offer&lt;\/b&gt;/);
   assert.ok(html.includes(pt.proposal.unnamed));
+});
+
+test("proposal tabs follow the active language", () => {
+  setLanguage("en");
+  const html = render([{ id: "offer-a", name: "", annualNet: 2000 }], "offer-a");
+
+  assert.ok(html.includes("€2,000.00 net/year"));
+  assert.ok(html.includes(en.proposal.unnamed));
 });

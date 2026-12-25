@@ -1,8 +1,13 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { afterEach } from "node:test";
 
 import { createIncomeItem, createProposal } from "../../src/domain/proposal.js";
-import { addProposals, replaceSimulation } from "../../src/features/import-simulation.js";
+import { addProposals, initialiseSimulationImport, replaceSimulation } from "../../src/features/import-simulation.js";
+import { en } from "../../src/i18n/en.js";
+import { setLanguage } from "../../src/i18n/language.js";
+import { pt } from "../../src/i18n/pt.js";
+
+afterEach(() => setLanguage("pt"));
 
 function currentState() {
   const proposal = { ...createProposal("Current"), rnhEnabled: true, rnhLimit: 0.2 };
@@ -69,4 +74,27 @@ test("adding the same file twice does not create duplicate identifiers", () => {
 
   const ids = state.proposals.map((proposal) => proposal.id);
   assert.equal(new Set(ids).size, ids.length);
+});
+
+test("import prompts are in the language that is active when the file is chosen", async () => {
+  const listeners = new Map();
+  const fileInput = {
+    files: [{ name: "simulation.json", size: 8, text: async () => "not JSON" }],
+    addEventListener: (name, listener) => listeners.set(name, listener),
+  };
+  const dialog = { innerHTML: "", showModal() {} };
+  initialiseSimulationImport({
+    state: currentState(),
+    openButton: { addEventListener() {} },
+    fileInput,
+    dialog,
+    render() {},
+  });
+
+  await listeners.get("change")();
+  assert.ok(dialog.innerHTML.includes(pt.importSimulation.errors.invalidJson));
+
+  setLanguage("en");
+  await listeners.get("change")();
+  assert.ok(dialog.innerHTML.includes(en.importSimulation.errors.invalidJson));
 });

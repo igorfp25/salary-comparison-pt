@@ -11,7 +11,6 @@ function createElement() {
 
   return {
     hidden: false,
-    textContent: "",
     classList: {
       toggle(className, force) {
         if (force) classes.add(className);
@@ -40,24 +39,20 @@ test("collapsible panel updates visible content and accessible toggle state", ()
   const panel = createElement();
   const content = createElement();
   const toggle = createElement();
+  const expandedLabel = createElement();
+  const collapsedLabel = createElement();
 
-  initialiseCollapsiblePanel({
-    panel,
-    content,
-    toggle,
-    expandedLabel: "Hide",
-    collapsedLabel: "Show configuration",
-  });
+  initialiseCollapsiblePanel({ panel, content, toggle, expandedLabel, collapsedLabel });
 
   assert.equal(content.hidden, false);
-  assert.equal(toggle.textContent, "Hide");
+  assert.deepEqual([expandedLabel.hidden, collapsedLabel.hidden], [false, true]);
   assert.equal(toggle.getAttribute("aria-expanded"), "true");
   assert.equal(panel.classList.contains("is-collapsed"), false);
 
   toggle.click();
 
   assert.equal(content.hidden, true);
-  assert.equal(toggle.textContent, "Show configuration");
+  assert.deepEqual([expandedLabel.hidden, collapsedLabel.hidden], [true, false]);
   assert.equal(toggle.getAttribute("aria-expanded"), "false");
   assert.equal(panel.classList.contains("is-collapsed"), true);
 });

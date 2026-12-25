@@ -17,7 +17,7 @@ The browser also enforces these guarantees: `index.html` declares a Content Secu
 
 ## Where the data stays
 
-The values entered in the form stay only in memory, in the JavaScript state of the page open in the browser. When the tab is reloaded or closed, those values are gone.
+The values entered in the form stay only in memory, in the JavaScript state of the page open in the browser. When the tab is reloaded or closed, those values are gone. The same goes for the chosen language: it is not stored, so the page always opens in Portuguese.
 
 Users can, on their own initiative, export all visible simulations to a JSON file that the browser downloads. That file can contain sensitive salary data; the app warns about this before creating it and neither receives nor keeps a copy. The export can also be protected with a password, which the app never stores.
 

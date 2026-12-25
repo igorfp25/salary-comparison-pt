@@ -48,9 +48,14 @@ src/app.js ---------------------------> src/calculator.js
     |                                           +--> src/simulation/crypto.js
     |                                           +--> src/simulation/file-format.js
     +--> src/features/export-simulation.js --> src/export/simulation.js
+    |                                           |
+    |                                           +--> src/simulation/crypto.js
+    |                                           +--> src/simulation/file-format.js
+    +--> src/features/default-names.js
+    +--> src/features/switch-language.js ----> src/i18n/language.js
                                                 |
-                                                +--> src/simulation/crypto.js
-                                                +--> src/simulation/file-format.js
+                                                +--> src/i18n/pt.js
+                                                +--> src/i18n/en.js
 ```
 
 `src/app.js` is the composition root. It owns the in-memory UI state, connects DOM events to domain factories and feature modules, recalculates every proposal after a state change, and re-renders the relevant UI regions.
@@ -69,7 +74,7 @@ src/app.js ---------------------------> src/calculator.js
 
 The in-memory state holds only the proposals and the ID of the selected proposal. It starts with two examples: `(exemplo) Atual` and `(exemplo) Nova oferta`. Each proposal has its own withholding table and dependants, so different household situations can be compared, and its own RNH cap setting, off by default since RNH is closed to new entrants, so an offer with RNH can be compared with one without it. The 11% employee Social Security rate is statutory: it is read from `src/data/social-security-pt.js`, is not part of the in-memory state, and is not taken from imported files. The editor states it next to the RNH setting for context, but it cannot be edited.
 
-The detail-table view (Completo, Anual or Média mensal) and which detail groups the user has collapsed are presentation-only state, held by `src/app.js` outside the simulation state so they are never exported and survive result re-renders.
+The detail-table view (Completo, Anual or Média mensal) and which detail groups the user has collapsed are presentation-only state, held by `src/app.js` outside the simulation state so they are never exported and survive result re-renders. The active language is presentation-only state too, held by `src/i18n/language.js` (see [Languages](#languages)).
 
 ## Calculation engine
 
@@ -99,17 +104,17 @@ The project's goal is to compare offers by **annual net income**, not to simulat
 - Monthly figures are annual totals divided by 12, purely to compare offers with different payment counts.
 - The household situation is the choice of one of the seven withholding tables plus a number of dependants. Only the 2026 tables for Category A income in mainland Portugal are modelled: the Azores and Madeira tables, the extra abatements for dependants or a spouse with a disability (Despacho n.º 233-A/2026, n.º 5 a) and b)), and one-off measures such as the reduced withholding of November 2026 (Despacho n.º 12523-A/2026) are out of scope. An annual IRS liability calculation remains a possible future feature.
 
-The UI states these points in short notes under the summary cards (`pt.results.notes`).
+The UI states these points in short notes under the summary cards (`results.notes` in the language modules).
 
 ### Result lines
 
-Each line has a `kind` (`LINE_KINDS`: base salary, exempt or taxable meal allowance, additional income, deduction), the user's own `label` when given, and the income `type` for additional income. Additional income and deduction lines also carry the `itemId` of the item they come from, which the editor uses to show each item's annual total. The calculator returns no user-facing text; `lineLabel` in `src/ui/output-cards.js` resolves the displayed label from `src/i18n/pt.js`.
+Each line has a `kind` (`LINE_KINDS`: base salary, exempt or taxable meal allowance, additional income, deduction), the user's own `label` when given, and the income `type` for additional income. Additional income and deduction lines also carry the `itemId` of the item they come from, which the editor uses to show each item's annual total. The calculator returns no user-facing text; `lineLabel` in `src/ui/output-cards.js` resolves the displayed label in the active language.
 
 ## Versioned regulatory data
 
 Regulatory inputs are isolated from the UI and engine logic:
 
-- `src/data/irs-pt-brackets.js` contains the seven 2026 Category A withholding tables for mainland Portugal (Despacho n.º 233-A/2026), with the year, source, start date, default table, and large-family rule. Each table keeps its official description word for word, the one approved exception to keeping Portuguese text in `src/i18n/`, because the descriptions are shown exactly as published. Each bracket mirrors a row of the published table, including its informative effective-rate column, which the tests recompute from the other columns to catch transcription errors. The file's header lists the steps for updating the tables.
+- `src/data/irs-pt-brackets.js` contains the seven 2026 Category A withholding tables for mainland Portugal (Despacho n.º 233-A/2026), with the year, source, start date, default table, and large-family rule. Each table keeps its official description word for word, the one approved exception to keeping Portuguese text in `src/i18n/`, because the Portuguese interface shows the descriptions exactly as published. Each bracket mirrors a row of the published table, including its informative effective-rate column, which the tests recompute from the other columns to catch transcription errors. The file's header lists the steps for updating the tables. Other languages translate the descriptions and the area in `irsTable.officialText`, keyed by the official text itself: when a new despacho changes a text, its old translation stops matching, so the interface shows the official text and a test fails until the new one is translated. The legal source is a citation and stays in Portuguese in every language.
 - `src/data/social-security-pt.js` contains the 11% employee Social Security rate.
 - `src/data/rnh-pt.js` contains the 20% RNH special IRS rate, the default limit of each proposal's RNH cap.
 - `src/data/meal-allowance-pt.js` contains 2026 meal-allowance exemption limits: EUR 6.15 per day when paid in cash and EUR 10.46 per day when paid by card.
@@ -124,17 +129,29 @@ The page shows the comparison summary first, then the configuration panel (one t
 - `src/ui/proposal-tabs.js` renders the proposal tabs, each showing the proposal's annual net. They are native radio buttons styled as tabs, so the arrow keys move between proposals.
 - `src/ui/input-card.js` renders the selected proposal's editor as labelled rows (proposal, tax regime, base salary, meal allowance, additional income, deductions), including each item's annual total, which `updateItemTotals` refreshes while the user types. The tax regime row comes right after the name: its list of withholding tables is built from the data file, an info button beside it opens the selected table's details, and the dependants field takes the table's limits (it is disabled for Tabela IV).
 - `src/ui/irs-table-dialog.js` renders the withholding-table dialog: the table's name, year, area, income category, source and start date, the formula, and every bracket (formula abatements as published), plus a note on the large-family rule when the proposal has three or more dependants.
-- `src/ui/irs-table-display.js` names withholding tables ("Tabela III - Casado, único titular") and counts dependants the same way in the editor, the dialog, and the summary badges.
+- `src/ui/irs-table-display.js` names withholding tables ("Tabela III - Casado, único titular") and counts dependants the same way in the editor, the dialog, and the summary badges, and translates the tables' official text.
 - `src/ui/segmented-control.js` renders radio groups styled as segmented buttons, used for the meal-allowance payment method and the detail view.
 - `src/ui/proposal-display.js` holds the shared proposal title (with a fallback for unnamed proposals) and colour marker.
 - `src/ui/form-values.js` reads editor controls into model values: it clamps numbers to the shared limits and converts percentage fields to fractions.
 - `src/ui/focus.js` gives the focus back to the equivalent control after a region is re-rendered, so keyboard users keep their place when a choice rebuilds the editor or the tabs.
 - `src/ui/format.js` formats money, percentages, plain numbers, and dates for the active locale.
 - `src/ui/collapsible-panel.js` manages the accessible collapsed state of the configuration panel ("Ocultar configuração").
-- `src/ui/import-dialog.js` and `src/ui/export-dialog.js` render and manage the import/export dialogs. Like the withholding-table dialog, they receive their copy from `src/app.js`.
-- `src/i18n/pt.js` holds all Portuguese UI copy, including example names, export filenames, and result-line labels; `src/i18n/format-message.js` fills `{placeholders}` in translated messages. The static page skeleton in `index.html` is still written in Portuguese directly.
+- `src/ui/import-dialog.js` and `src/ui/export-dialog.js` render and manage the import/export dialogs. Only one export runs at a time: encrypting takes a moment, and until it ends the export dialog does not open again.
+- `src/ui/static-text.js` writes the text of the page skeleton, and `src/ui/language-select.js` the options of the language selector at the top of the page.
 
 The interface escapes user-provided proposal names, labels, identifiers, filenames, and messages before placing them in generated HTML. `src/ui/html.js` provides the shared escaping helper.
+
+### Languages
+
+The interface is available in Portuguese, the default, and in English:
+
+- `src/i18n/pt.js` and `src/i18n/en.js` hold all UI copy in the same structure, including the page's static text, example names, export filenames, and result-line labels. `src/i18n/format-message.js` fills `{placeholders}` in messages.
+- `src/i18n/language.js` lists the languages and holds the active one. Modules call `getMessages()` each time they render and never keep the result, so no text stays in the previous language after a change.
+- `index.html` has no text of its own. Its elements name the message they show, in `data-i18n` for their content or `data-i18n-label` for their accessible name. The one exception is the page title, which is needed before the scripts run and repeats the Portuguese one.
+- `src/features/switch-language.js` changes the language when the user chooses another one and has the whole page rendered again from the same state.
+- `src/features/default-names.js` names proposals on the app's behalf and writes those names again when the language changes.
+
+The active language is neither exported nor stored, so the page always opens in Portuguese. The names the app itself gives to proposals, which are the two examples and numbered copies such as `Proposta 3`, follow the language until the user changes them. The app remembers which names it gave, because the user may type the same words and the text of a name cannot tell who chose it. That record is kept in memory, outside the simulation state, and is never exported. Every other name, including the names in an imported file, is the user's data and never changes.
 
 ## Local import and export
 
@@ -171,8 +188,9 @@ The project uses Node's built-in test runner and no test framework dependency. T
 - proposal creation and cloning, including the withholding-table and RNH defaults and switching tables;
 - plain/encrypted simulation export and import validation, including the version 1 and 2 upgrades (checked against files saved by earlier releases, kept in `test/import/fixtures/`; the version 2 file must also give the results it was saved with) and tampered encryption metadata and ciphertext;
 - shared crypto, formatting, and HTML-escaping helpers;
-- import replace/add state transitions and export password rules;
-- input-card, proposal-tab, segmented-control, output-card (summary, detail views and toggles), export-dialog, withholding-table dialog, and collapsible-panel behaviour, plus form-value reading and focus restoration, using lightweight DOM doubles; and
+- import replace/add state transitions, export password rules, and that only one export runs at a time;
+- input-card, proposal-tab, segmented-control, output-card (summary, detail views and toggles), export-dialog, withholding-table dialog, and collapsible-panel behaviour, plus form-value reading and focus restoration, using lightweight DOM doubles;
+- the languages: each has the same messages and placeholders and translates the official text of the withholding tables, `index.html` has no text of its own and names only messages that exist, and changing the language renames only the proposals the app named; and
 - the stylesheet rule that keeps the `hidden` attribute effective over component `display` rules.
 
 Run `npm test` to execute the suite and `npm run check` to syntax-check the application and calculator entry points. `.github/workflows/validate.yml` runs both on pushes and pull requests with Node.js 24, and the Pages workflow calls it before every deployment.
@@ -184,4 +202,5 @@ Future changes should preserve the existing boundaries:
 1. Add or revise tax rules and statutory values in `src/data/` and cover them with calculator tests.
 2. Keep compensation rules in `src/calculator.js`, proposal defaults or shapes in `src/domain/proposal.js`, and numeric field limits in `src/domain/constraints.js`, rather than embedding them in UI modules or the import validator.
 3. Treat import/export format changes as versioned compatibility changes and extend the validation logic before accepting new fields.
-4. Treat any server persistence, sharing feature, analytics integration, or external data source as an architectural and privacy change requiring documentation and explicit user consent design.
+4. Put every user-facing text in `src/i18n/`, in every language. To add a language, create its module with the structure of `src/i18n/pt.js` and list it in `src/i18n/language.js`: the selector then offers it, and the tests check its messages.
+5. Treat any server persistence, sharing feature, analytics integration, or external data source as an architectural and privacy change requiring documentation and explicit user consent design.

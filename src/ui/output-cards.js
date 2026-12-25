@@ -1,7 +1,7 @@
 import { LINE_KINDS, roundCurrency } from "../calculator.js";
 import { findIrsTable } from "../data/irs-pt-brackets.js";
 import { formatMessage } from "../i18n/format-message.js";
-import { pt } from "../i18n/pt.js";
+import { getMessages } from "../i18n/language.js";
 import { formatMoney, formatPercent } from "./format.js";
 import { escapeHtml } from "./html.js";
 import { dependentsText, irsTableLabel } from "./irs-table-display.js";
@@ -38,7 +38,7 @@ export function createDetailPreferences() {
  * @param {object[]} results - Results from calculateProposal, in display order.
  */
 export function renderSummaryResults(container, results) {
-  const copy = pt.results.summary;
+  const { summary: copy, notes } = getMessages().results;
   const best = findBestResult(results);
   const isComparison = results.length > 1;
 
@@ -54,7 +54,7 @@ export function renderSummaryResults(container, results) {
       ${results.map((result, index) => renderSummaryCard(result, index, isComparison ? standingOf(result, results, best) : null, copy)).join("")}
     </div>
     <ul class="results-notes">
-      ${pt.results.notes.map((note) => `<li>${note}</li>`).join("")}
+      ${notes.map((note) => `<li>${note}</li>`).join("")}
     </ul>
   `;
 }
@@ -70,7 +70,7 @@ export function renderSummaryResults(container, results) {
  *   and the proposals whose lines start hidden, so the user's choices survive re-renders.
  */
 export function renderDetailedResults(container, results, preferences = createDetailPreferences()) {
-  const copy = pt.results.details;
+  const copy = getMessages().results.details;
 
   container.innerHTML = `
     <article class="panel details-card" data-detail-view="${escapeHtml(preferences.view)}">
@@ -133,8 +133,10 @@ export function initialiseDetailedResultControls(container, preferences = create
  */
 export function lineLabel(line) {
   if (line.label) return line.label;
-  if (line.kind === LINE_KINDS.income && pt.incomeTypes[line.type]) return pt.incomeTypes[line.type];
-  return pt.results.lines[line.kind] ?? pt.results.lines.income;
+
+  const { incomeTypes, results: { lines } } = getMessages();
+  if (line.kind === LINE_KINDS.income && incomeTypes[line.type]) return incomeTypes[line.type];
+  return lines[line.kind] ?? lines.income;
 }
 
 // Places a result in the comparison: whether it is the best, its rank (equal nets share a rank)

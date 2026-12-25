@@ -1,18 +1,19 @@
 import { formatMessage } from "../i18n/format-message.js";
+import { getMessages } from "../i18n/language.js";
 import { escapeHtml } from "./html.js";
 
 /**
- * Renders import prompts with locale copy supplied by the application layer.
+ * Renders the import prompts, each in the language that is active when it opens.
  *
  * @param {HTMLDialogElement} dialog - The dialog element reused for every prompt.
- * @param {object} copy - Localised import copy.
  * @returns {{ requestPassword: (fileName: string) => Promise<string | null>,
  *   requestAction: (proposalCount: number) => Promise<"add" | "replace" | null>,
  *   showError: (message: string) => void }} Prompt functions; null means the user cancelled.
  */
-export function createImportDialog(dialog, copy) {
+export function createImportDialog(dialog) {
   return {
     requestPassword(fileName) {
+      const copy = getMessages().importSimulation;
       dialog.innerHTML = `
         <form id="import-password-form" method="dialog">
           <h2 id="import-dialog-title">${copy.passwordTitle}</h2>
@@ -31,9 +32,10 @@ export function createImportDialog(dialog, copy) {
       return promptForPassword(dialog);
     },
     requestAction(proposalCount) {
-      return promptForAction(dialog, copy, proposalCount);
+      return promptForAction(dialog, proposalCount);
     },
     showError(message) {
+      const copy = getMessages().importSimulation;
       dialog.innerHTML = `
         <form method="dialog">
           <h2 id="import-dialog-title">${copy.errorTitle}</h2>
@@ -52,7 +54,11 @@ function promptForPassword(dialog) {
     const passwordInput = dialog.querySelector("#import-password");
     let password = null;
 
-    dialog.addEventListener("close", () => resolve(password), { once: true });
+    dialog.addEventListener("close", () => {
+      // The closed dialog stays in the page, so its form must not keep the password.
+      form.reset();
+      resolve(password);
+    }, { once: true });
     form.addEventListener("submit", (event) => {
       event.preventDefault();
       password = passwordInput.value;
@@ -63,7 +69,8 @@ function promptForPassword(dialog) {
   });
 }
 
-function promptForAction(dialog, copy, proposalCount) {
+function promptForAction(dialog, proposalCount) {
+  const copy = getMessages().importSimulation;
   return new Promise((resolve) => {
     let action = null;
     dialog.addEventListener("close", () => resolve(action), { once: true });

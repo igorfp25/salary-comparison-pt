@@ -1,15 +1,35 @@
-// Portuguese UI copy is grouped by feature to make future locale modules structurally compatible.
+// Portuguese UI copy, grouped by feature. Every other language module has the same structure and
+// placeholders, which test/i18n/translations.test.js checks.
 export const pt = {
+  // `code` is the page's lang attribute and, in capitals, how the language selector lists the
+  // language; `name` is the tooltip there.
+  language: {
+    code: "pt",
+    name: "Português",
+    label: "Idioma",
+  },
   locale: "pt-PT",
+  page: {
+    title: "Comparador de Salário PT",
+    country: "Portugal",
+    heading: "Comparador salarial",
+    privacyChip: "Dados apenas neste navegador",
+    privacyNote: "Os valores introduzidos são calculados apenas neste navegador. A aplicação não guarda dados, não usa cookies e não envia informação para servidores.",
+  },
   examples: {
     current: "(exemplo) Atual",
     newOffer: "(exemplo) Nova oferta",
   },
   configuration: {
+    title: "Configuração da proposta",
+    description: "Selecione uma proposta e atualize os respetivos valores. Os resultados acima atualizam ao escrever.",
+    duplicate: "Duplicar proposta",
+    remove: "Remover",
     hide: "Ocultar configuração",
     show: "Mostrar configuração",
   },
   proposalTabs: {
+    label: "Propostas",
     net: "{amount} líquidos/ano",
   },
   units: {
@@ -102,6 +122,9 @@ export const pt = {
       one: "{count} dependente",
       other: "{count} dependentes",
     },
+    // Translations of that file's official text, keyed by the text itself. Empty here, because
+    // Portuguese shows it as published.
+    officialText: {},
   },
   irsTableDetails: {
     year: "Ano",
@@ -186,6 +209,7 @@ export const pt = {
   },
   results: {
     summary: {
+      label: "Resumo dos resultados",
       title: "Resumo da comparação",
       description: "Valores estimados a partir das propostas e premissas indicadas.",
       best: "Maior líquido anual",
@@ -193,7 +217,6 @@ export const pt = {
       averageMonthlyNet: "Média mensal líquida",
       annualGross: "Bruto anual",
       irsRate: "Taxa de IRS estimada",
-      totalDiscounts: "Descontos totais",
       bestBadge: "Melhor proposta",
       rank: "{rank}.º",
       rankLabel: "Posição na comparação:",
@@ -206,6 +229,7 @@ export const pt = {
       irsTableBadgeTitleWithDependents: "{table} · {dependents}",
     },
     details: {
+      label: "Resultados detalhados",
       title: "Detalhe por rubrica",
       description: "Médias mensais calculadas sobre 12 meses. Os descontos incluem IRS, Segurança Social e encargos introduzidos.",
       caption: "Detalhe por rubrica: {name}",

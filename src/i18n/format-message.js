@@ -1,3 +1,6 @@
+/** Matches every `{placeholder}` of a message, capturing its name. */
+export const PLACEHOLDER_PATTERN = /\{(\w+)\}/g;
+
 /**
  * Replaces named `{placeholders}` so translated messages can control their own word order.
  * Unknown placeholders are left untouched to make missing values visible.
@@ -7,5 +10,5 @@
  * @returns {string} The message with every known placeholder replaced.
  */
 export function formatMessage(template, values) {
-  return template.replace(/\{(\w+)\}/g, (placeholder, key) => (Object.hasOwn(values, key) ? String(values[key]) : placeholder));
+  return template.replace(PLACEHOLDER_PATTERN, (placeholder, key) => (Object.hasOwn(values, key) ? String(values[key]) : placeholder));
 }
