@@ -114,7 +114,13 @@ test("item lists show an empty state until items are added, and offer add and re
 
 test("items show the fields of their calculation mode, with their current choices selected", () => {
   const proposal = createProposal("Offer");
-  proposal.incomeItems = [{ ...createIncomeItem("carAllowance"), calculationMode: "familyMember", familyMembers: 3 }];
+  proposal.incomeItems = [{
+    ...createIncomeItem("carAllowance"),
+    calculationMode: "familyMember",
+    familyMembers: 3,
+    subjectToIrs: true,
+    subjectToSs: false,
+  }];
   proposal.deductionItems = [{ ...createDeductionItem(), calculationMode: "healthInsuranceFamily", dependents: 2 }];
 
   const html = render(proposal);
@@ -122,7 +128,6 @@ test("items show the fields of their calculation mode, with their current choice
   assert.match(html, /<option value="carAllowance" selected>/);
   assert.match(html, /<option value="familyMember" selected>/);
   assert.match(html, /name="familyMembers" type="number"[^>]*value="3"/);
-  // A car allowance is subject to IRS but not to Social Security by default.
   assert.match(html, /name="subjectToIrs" type="checkbox" checked>/);
   assert.match(html, /name="subjectToSs" type="checkbox">/);
   assert.match(html, /<option value="healthInsuranceFamily" selected>/);

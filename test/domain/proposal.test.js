@@ -25,6 +25,13 @@ test("proposal factories create independent proposals and item defaults", () => 
   assert.equal(deduction.payments, 12);
 });
 
+test("a car allowance is subject to both IRS and Social Security by default", () => {
+  const income = createIncomeItem("carAllowance");
+
+  assert.equal(income.subjectToIrs, true);
+  assert.equal(income.subjectToSs, true);
+});
+
 test("cloning a proposal keeps its name and creates new identifiers for the proposal and its items", () => {
   const proposal = createProposal("Original");
   proposal.incomeItems = [createIncomeItem("carAllowance")];

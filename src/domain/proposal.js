@@ -20,7 +20,7 @@ export const MEAL_ALLOWANCE_PAYMENT_METHODS = [
 // Provides domain defaults whenever the user creates or changes an income type.
 const INCOME_DEFAULTS = {
   annualBonus: { calculationMode: "baseSalaryPercentage", payments: 1, subjectToIrs: true, subjectToSs: true },
-  carAllowance: { calculationMode: "fixed", payments: 12, subjectToIrs: true, subjectToSs: false },
+  carAllowance: { calculationMode: "fixed", payments: 12, subjectToIrs: true, subjectToSs: true },
   transportAllowance: { calculationMode: "fixed", payments: 12, subjectToIrs: false, subjectToSs: false },
   remoteWorkAllowance: { calculationMode: "fixed", payments: 12, subjectToIrs: true, subjectToSs: true },
   otherPayment: { calculationMode: "fixed", payments: 1, subjectToIrs: true, subjectToSs: true },
